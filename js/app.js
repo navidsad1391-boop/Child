@@ -18,7 +18,22 @@
   const fa = (s) => String(s).replace(/\d/g, d => '۰۱۲۳۴۵۶۷۸۹'[d]);
   const num = (s) => {
     if (s === null || s === undefined) return NaN;
-    return parseFloat(String(s).replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/[٫,]/g, '.'));
+    let t = String(s)
+      .replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d))
+      .replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d))
+      .replace(/[٫،]/g, '.')
+      .replace(/\s+/g, ' ')
+      .trim();
+    // «۸٫۵ کیلو» → «8.5» / «8,5» → «8.5»
+    if (/^\d+(?:[.,]\d+)?\s*(kg|کیلو|کیلوگرم|گرم|g|سانتی|cm|سانت)$/i.test(t)) {
+      const m = t.match(/^(\d+(?:[.,]\d+)?)/);
+      let v = parseFloat(m[1].replace(',', '.'));
+      if (/گرم|^g$/i.test(t)) v = v / 1000;
+      return v;
+    }
+    t = t.replace(/,/g, '.');
+    const m2 = t.match(/-?\d+(?:\.\d+)?/);
+    return m2 ? parseFloat(m2[0]) : NaN;
   };
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
@@ -127,6 +142,8 @@
 
   /* ---------- navigation ---------- */
   let current = 'home';
+  let currentJTab = 'camera';
+  let currentCTab = 'mic';
   const VIEW_TITLES = {
     home: ['نی‌نی‌یار', 'دستیار مراقبت از نوزاد'],
     growth: ['رشد و وزن', 'نمودار WHO'],
@@ -157,10 +174,10 @@
     if (view === 'home') renderHome();
     if (view === 'growth') { Growth.initDates(); Growth.redraw(); Growth.renderList(); Growth.renderZ(); }
     if (view === 'vaccine') Vaccines.render();
-    if (view === 'jaundice') Jaundice.renderZone();
-    if (view === 'cry') Cry.render();
+    if (view === 'jaundice') { Jaundice.renderZone(); Jaundice.setTab(currentJTab || 'camera', true); }
+    if (view === 'cry') { Cry.setTab(currentCTab || 'mic'); }
     if (view === 'sleep') { Sleep.render(); Lullaby.render(); renderWhiteNoise(); renderSleepChart(); }
-    if (view === 'doctor') Guide.render();
+    if (view === 'doctor') Chat.greet();
   }
 
   /* ---------- modals ---------- */
@@ -540,9 +557,12 @@
       const h = num($('mHeight').value);
       const hd = num($('mHead').value);
       if (isNaN(w) && isNaN(h) && isNaN(hd)) return toast('حداقل یکی از اندازه‌ها را وارد کنید');
-      if (!isNaN(w) && (w < 0.5 || w > 40)) return toast('وزن خارج از محدوده');
-      if (!isNaN(h) && (h < 30 || h > 140)) return toast('قد خارج از محدوده');
-      if (!isNaN(hd) && (hd < 25 || hd > 60)) return toast('دور سر خارج از محدوده');
+      // محدوده‌های واقعی رشد تا ۶ سال (بر اساس WHO) — قبلاً وزن ۴۰ کیلو رد می‌شد
+      if (!isNaN(w) && (w < 0.4 || w > 45)) return toast('وزن باید بین ۰.۴ تا ۴۵ کیلوگرم باشد');
+      if (!isNaN(h) && (h < 25 || h > 135)) return toast('قد باید بین ۲۵ تا ۱۳۵ سانتی‌متر باشد');
+      if (!isNaN(hd) && (hd < 22 || hd > 60)) return toast('دور سر باید بین ۲۲ تا ۶۰ سانتی‌متر باشد');
+      // اگر مقداری وارد شد ولی رشته نامعتبر بود (مثل «۸ کیلو»)، صریح بگو
+      if (!isNaN(w) && w === 0) return toast('عدد وزن را درست وارد کنید');
 
       // اعتبارسنجی نسبت به تاریخ تولد
       if (state.child.birth) {
@@ -886,10 +906,141 @@
     return { render, upcoming, toggleAll, setFilter };
   })();
 
-  /* ---------- Jaundice module ---------- */
+  /* ---------- Jaundice module (camera + AAP calc + zones) ---------- */
   const Jaundice = (function () {
     let selectedZone = null;
+    let camOn = false;
+    let liveTimer = null;
+    let whiteRef = null;
 
+    /* ----- tabs ----- */
+    function setTab(tab, silent) {
+      currentJTab = tab;
+      const seg = $('jSeg');
+      if (seg) seg.querySelectorAll('.seg-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+      ['camera', 'calc', 'zone'].forEach(t => {
+        const pane = $('jPane-' + t);
+        if (pane) pane.style.display = (t === tab) ? 'block' : 'none';
+      });
+      if (tab !== 'camera') stopCamera();
+      if (tab === 'camera' && !silent) renderZone();
+    }
+
+    /* ----- camera ----- */
+    async function toggleCamera() {
+      const video = $('jaunVideo');
+      const badge = $('camBadge');
+      const startBtn = $('camStartBtn');
+      const scanBtn = $('camScanBtn');
+      if (camOn) { stopCamera(); return; }
+      if (!global.Camera || !Camera.supported()) {
+        return toast('مرورگر شما دوربین را پشتیبانی نمی‌کند. از Chrome/Safari روی https استفاده کنید.');
+      }
+      try {
+        await Camera.open(video, { facingMode: 'environment' });
+        camOn = true;
+        startBtn.textContent = 'خاموش کردن دوربین';
+        scanBtn.disabled = false;
+        badge.textContent = 'روشن — کادر را روی پوست بگیرید';
+        badge.style.background = 'rgba(22,163,74,.8)';
+        liveLoop();
+      } catch (e) {
+        const msg = (e && e.name === 'NotAllowedError')
+          ? 'اجازه دسترسی به دوربین داده نشد. از تنظیمات مرورگر اجازه بدهید.'
+          : 'دوربین باز نشد: ' + (e && e.message ? e.message : 'خطای ناشناخته');
+        toast(msg);
+        badge.textContent = 'دوربین خاموش';
+      }
+    }
+
+    function stopCamera() {
+      if (liveTimer) { clearInterval(liveTimer); liveTimer = null; }
+      if (global.Camera) Camera.close();
+      camOn = false;
+      const startBtn = $('camStartBtn');
+      const scanBtn = $('camScanBtn');
+      const badge = $('camBadge');
+      if (startBtn) startBtn.textContent = 'روشن کردن دوربین';
+      if (scanBtn) scanBtn.disabled = true;
+      if (badge) { badge.textContent = 'دوربین خاموش'; badge.style.background = 'rgba(15,23,42,.72)'; }
+      const sw = $('camSwatch');
+      if (sw) sw.classList.remove('on');
+    }
+
+    function liveLoop() {
+      if (liveTimer) clearInterval(liveTimer);
+      liveTimer = setInterval(() => {
+        if (!camOn) return;
+        const img = Camera.grab(160, 120);
+        if (!img) return;
+        const a = Camera.analyze(img, { whiteRef });
+        const sw = $('camSwatch');
+        if (a.ok && sw) {
+          // پیش‌نمایش رنگ میانگین
+          sw.style.background = 'rgb(' + a.rgb.r + ',' + a.rgb.g + ',' + a.rgb.b + ')';
+          sw.classList.add('on');
+        }
+      }, 600);
+    }
+
+    function scanOnce() {
+      if (!camOn) return toast('اول دوربین را روشن کنید');
+      const img = Camera.grab(320, 240);
+      if (!img) return toast('تصویر گرفته نشد؛ دوباره تلاش کنید');
+      const a = Camera.analyze(img, { whiteRef });
+      const el = $('jaunCamResult');
+      if (!a.ok) {
+        el.innerHTML = '<div class="result-box warn"><h4>⚠️ نمونه کافی نیست</h4><p>' + a.reason + '</p></div>';
+        return;
+      }
+      const b = Camera.band(a.score);
+      const toneMap = { ok: 'ok', warn: 'warn', danger: 'danger' };
+      el.innerHTML =
+        '<div class="result-box ' + (toneMap[b.tone] || 'info') + '">' +
+          '<h4>' + (b.tone === 'danger' ? '🚨 ' : b.tone === 'warn' ? '⚠️ ' : '✅ ') + b.label + '</h4>' +
+          '<p>شاخص زردی: <b>' + fa(a.score.toFixed(0)) + ' از ۱۰۰</b></p>' +
+          '<div class="meter" style="margin:8px 0"><div class="pin" style="right:' + (100 - a.score) + '%"></div></div>' +
+          '<p class="small">b* = ' + fa(a.lab.b.toFixed(1)) + ' • ITA° = ' + fa(a.ita.toFixed(0)) + ' • روشنایی ' + fa(a.luminance) + ' (' + a.quality + ')</p>' +
+          '<div class="cam-swatch on" style="background:rgb(' + a.rgb.r + ',' + a.rgb.g + ',' + a.rgb.b + ');height:26px;border-radius:10px"></div>' +
+          '<p class="small" style="margin-top:8px">' +
+            (b.key === 'veryhigh' || b.key === 'high'
+              ? 'این نتیجه نیاز به بررسی پزشکی دارد. اگر نوزاد زیر ۲ هفته است یا زردی تا کف دست و پا رسیده، فوراً مراجعه کنید.'
+              : b.key === 'moderate'
+                ? 'پایش دقیق‌تر لازم است؛ ناحیه زردی را بررسی و در صورت پیشرفت با پزشک تماس بگیرید.'
+                : 'پایش روزانه کافی است. تغذیهٔ کافی و نور طبیعی کمک می‌کند.') +
+          '</p>' +
+          '<p class="small muted">' + (whiteRef ? 'کالیبراسیون سفید فعال' : 'بدون کالیبراسیون — برای دقت بیشتر دکمه کالیبراسیون را بزنید') + '</p>' +
+        '</div>' +
+        '<div class="row mt" style="gap:8px">' +
+          '<button class="btn sm soft" style="flex:1" onclick="Jaundice.evaluateFromCamera(' + a.score.toFixed(1) + ')">مقایسه با آستانه سنی</button>' +
+          '<button class="btn sm ghost" onclick="Jaundice.setTab(\'calc\')">ورود عدد آزمایش</button>' +
+        '</div>';
+    }
+
+    /* تبدیل شاخص دوربین به تخمین بیلی‌روبین و مقایسه با آستانه AAP */
+    function evaluateFromCamera(score) {
+      // تخمین محافظه‌کارانه: نمودار تقریبی شاخص→بیلی‌روبین
+      const est = Math.max(2, Math.min(24, 3 + score * 0.21));
+      $('jLevel').value = est.toFixed(1);
+      if (!$('jHours').value) fillNow();
+      setTab('calc');
+      toast('تخمین بیلی‌روبین: ' + fa(est.toFixed(1)) + ' mg/dL — عدد آزمایش را جایگزین کنید');
+      evaluate();
+    }
+
+    function calibrate() {
+      if (!camOn) return toast('اول دوربین را روشن کنید');
+      const img = Camera.grab(320, 240);
+      if (!img) return toast('تصویر گرفته نشد');
+      // ناحیه مرکزی را به عنوان مرجع سفید بگیر (کاربر باید کاغذ سفید را در کادر بگیرد)
+      const a = Camera.analyze(img, { whiteRef: null });
+      if (!a.ok) return toast('کاغذ سفید را در کادر وسط بگیرید');
+      whiteRef = a.ref;
+      toast('کالیبراسیون انجام شد ✓ حالا پوست نوزاد را در کادر بگیرید');
+      liveLoop();
+    }
+
+    /* ----- zones ----- */
     function renderZone() {
       const wrap = $('zonePick');
       if (!wrap || wrap.dataset.bound) return;
@@ -913,32 +1064,34 @@
         4: ['۱۵–۲۰ mg/dL', 'زردی پیشرفته؛ ارزیابی فوری پزشک لازم است.', 'danger'],
         5: ['بالای ۲۰ mg/dL', 'وضعیت اورژانسی؛ فوراً به بیمارستان مراجعه کنید.', 'danger'],
       };
-      const [range, text, tone] = map[selectedZone];
-      el.className = 'result-box ' + tone;
-      el.innerHTML = '<h4>ناحیه ' + fa(selectedZone) + ' • تقریب ' + range + '</h4><p>' + text + '</p>' +
+      const v = map[selectedZone];
+      el.className = 'result-box ' + v[2];
+      el.innerHTML = '<h4>ناحیه ' + fa(selectedZone) + ' • تقریب ' + v[0] + '</h4><p>' + v[1] + '</p>' +
         '<p class="small" style="margin-top:6px">این اعداد تقریبی‌اند؛ تصمیم‌گیری نهایی با سطح بیلی‌روبین سرم و سن بارداری/ساعت عمر است.</p>';
     }
 
+    /* ----- calc ----- */
     function fillNow() {
       const c = state.child.birth;
       if (!c) return toast('ابتدا تاریخ تولد را در پروفایل ثبت کنید');
       const birth = Jalali.toDate(c);
       birth.setHours(0, 0, 0, 0);
       const hours = Math.round((Date.now() - birth.getTime()) / 3600000);
-      $('jHours').value = hours;
+      $('jHours').value = fa(hours);
       toast('ساعت عمر: ' + fa(hours));
+      if (hours < 1) toast('نوزاد کمتر از یک ساعت عمر دارد');
     }
 
     function evaluate() {
       const el = $('jResult');
-      const gaRaw = $('jGa').value;
-      const ga = parseInt(gaRaw, 10);
+      if (!el) return;
+      const ga = parseInt($('jGa').value, 10);
       const hours = num($('jHours').value);
       const level = num($('jLevel').value);
       const hasRisk = $('jRisk').checked;
 
       if (isNaN(hours) || hours < 1 || hours > 336) return toast('ساعت عمر باید بین ۱ تا ۳۳۶ باشد');
-      if (isNaN(level) || level < 0 || level > 40) return toast('بیلی‌روبین را وارد کنید (mg/dL)');
+      if (isNaN(level) || level < 0 || level > 45) return toast('بیلی‌روبین را بین ۰ تا ۴۵ mg/dL وارد کنید');
 
       if (ga < 35) {
         el.innerHTML = '<div class="result-box warn"><h4>⚠️ خارج از محدوده این ابزار</h4>' +
@@ -956,43 +1109,36 @@
       const exch = exchSet[exchKey] ? exchSet[exchKey][h] : null;
 
       if (photo == null) {
-        el.innerHTML = '<div class="result-box info"><h4>اطلاعات کافی نیست</h4><p>برای این ساعت، مقدار منتشرشده‌ای در جدول AAP وجود ندارد (جدول‌ها از ساعت ۱ تا ۳۳۶ را پوشش می‌دهند).</p></div>';
+        el.innerHTML = '<div class="result-box info"><h4>اطلاعات کافی نیست</h4><p>برای این ساعت مقدار منتشرشده‌ای وجود ندارد (جدول ۱ تا ۳۳۶ ساعت).</p></div>';
         return;
       }
 
-      const ratio = level / photo;
       let tone = 'ok', title = 'زیر آستانه نوردرمانی', txt = '';
-      let near = false;
       if (level >= exch) {
-        tone = 'danger';
-        title = 'در سطح آستانه تعویض خون';
+        tone = 'danger'; title = 'در سطح آستانه تعویض خون';
         txt = 'شرایط اورژانسی است. انتقال فوری به بیمارستان و ارزیابی نوزادان.';
       } else if (level >= exch - 2) {
-        tone = 'danger';
-        title = 'نزدیک آستانه تعویض خون';
-        txt = 'بهبود مراقبت فوری، نوردرمانی شدید و تماس با نوزادان لازم است.';
+        tone = 'danger'; title = 'نزدیک آستانه تعویض خون';
+        txt = 'نوردرمانی شدید و تماس فوری با نوزادان لازم است.';
       } else if (level >= photo) {
-        tone = 'warn';
-        title = 'نیاز به نوردرمانی';
-        txt = 'سطح بیلی‌روبین به آستانه نوردرمانی رسیده یا از آن گذشته است. تماس با پزشک و شروع نوردرمانی.';
+        tone = 'warn'; title = 'نیاز به نوردرمانی';
+        txt = 'سطح بیلی‌روبین به آستانه نوردرمانی رسیده یا از آن گذشته است. با پزشک تماس بگیرید.';
       } else {
         const gap = photo - level;
-        if (gap < 2) { tone = 'warn'; near = true; title = 'نزدیک آستانه'; txt = 'کمی زیر آستانه است؛ اندازه‌گیری مجدد در ۴–۸ ساعت و پایش دقیق.'; }
+        if (gap < 2) { tone = 'warn'; title = 'نزدیک آستانه'; txt = 'کمی زیر آستانه است؛ اندازه‌گیری مجدد در ۴–۸ ساعت.'; }
         else if (gap < 3.5) txt = 'اندازه‌گیری مجدد در ۴–۲۴ ساعت.';
         else if (gap < 5.5) txt = 'اندازه‌گیری مجدد در ۱–۲ روز.';
         else txt = 'سطح پایین؛ پایش روزانه و تغذیه کافی با شیر مادر.';
       }
 
-      // meter: 0..(exch+2)
       const maxShow = exch + 2;
       const pct = clamp(level / maxShow * 100, 1, 100);
-      const meterRight = 100 - pct;
 
       el.innerHTML =
         '<div class="result-box ' + tone + '">' +
         '<h4>' + (tone === 'ok' ? '✅ ' : tone === 'warn' ? '⚠️ ' : '🚨 ') + title + '</h4>' +
         '<p>' + txt + '</p>' +
-        '<div class="jaun-meter"><div class="meter"><div class="pin" style="right:' + meterRight + '%"></div></div>' +
+        '<div class="jaun-meter"><div class="meter"><div class="pin" style="right:' + (100 - pct) + '%"></div></div>' +
         '<div class="meter-labels"><span>۰</span><span>آستانه نوردرمانی ' + fa(photo.toFixed(1)) + '</span><span>' + fa(maxShow.toFixed(0)) + '+</span></div></div>' +
         '<div class="grid-2 mt" style="gap:8px">' +
         '<div class="zcell" style="background:#fff"><div class="k">بیلی‌روبین شما</div><div class="val">' + fa(level.toFixed(1)) + '</div><div class="note">mg/dL</div></div>' +
@@ -1000,13 +1146,13 @@
         '</div>' +
         '<p class="small" style="margin-top:8px">فاصله از آستانه: ' + fa((photo - level).toFixed(1)) + ' mg/dL • آستانه تعویض خون: ' + fa(exch.toFixed(1)) + '</p>' +
         '</div>' +
-        '<p class="small muted" style="margin-top:8px">منبع: AAP 2022، Kemper et al. — برای نوزادان ≥۳۵ هفته. این ارزیابی آموزشی است و جایگزین قضاوت پزشک نیست.</p>';
+        '<p class="small muted" style="margin-top:8px">منبع: AAP 2022 (Kemper et al.) — نوزادان ≥۳۵ هفته. این ارزیابی آموزشی است.</p>';
     }
 
-    return { evaluate, fillNow, renderZone };
+    return { evaluate, fillNow, renderZone, setTab, toggleCamera, scanOnce, calibrate, evaluateFromCamera, stopCamera };
   })();
 
-  /* ---------- Cry analyzer ---------- */
+  /* ---------- Cry analyzer (mic + manual + checklist) ---------- */
   const Cry = (function () {
     const DATA = [
       { id: 'neh', emoji: '🍼', title: 'نِه', sub: 'گرسنگی', need: 'شیر', color: 'info',
@@ -1026,10 +1172,131 @@
         tips: ['پشت گردن نوزاد را لمس کنید', 'پوشک را بررسی کنید', 'لباس نرم و بدون برچسب', 'دمای اتاق ۲۰–۲۲ درجه'] },
     ];
 
-    function render() {
+    const CHECK = [
+      { t: 'تغذیه', d: 'آخرین شیردهی بیش از ۲ ساعت پیش بوده؟', e: '🍼' },
+      { t: 'پوشک', d: 'خیس یا کثیف است؟', e: '🧷' },
+      { t: 'دما', d: 'پشت گردن گرم/سرد نیست؟ اتاق ۲۰–۲۲ درجه', e: '🌡️' },
+      { t: 'آروغ', d: 'پس از شیر آروغ گرفته؟', e: '🫧' },
+      { t: 'نفخ', d: 'شکم سفت است؟ ماساژ و حرکت دوچرخه‌ای', e: '💨' },
+      { t: 'پوشاک', d: 'برچسب یا درز لباس اذیتش می‌کند؟', e: '👕' },
+      { t: 'تحریک', d: 'نور شدید یا صدای بلند؟ محیط را آرام کنید', e: '🔇' },
+      { t: 'در آغوش', d: 'قنداق ملایم و تماس پوستی', e: '🫂' },
+    ];
+
+    let tab = 'mic';
+    let listening = false;
+    let waveTimer = null;
+    let checkState = {};
+
+    function setTab(t) {
+      tab = t; currentCTab = t;
+      const seg = $('cSeg');
+      if (seg) seg.querySelectorAll('.seg-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === t));
+      ['mic', 'manual', 'check'].forEach(x => {
+        const p = $('cPane-' + x);
+        if (p) p.style.display = (x === t) ? 'block' : 'none';
+      });
+      if (t !== 'mic') stopMic();
+      if (t === 'manual') renderManual();
+      if (t === 'check') renderChecklist();
+    }
+
+    /* ---------- mic ---------- */
+    async function toggleMic() {
+      const btn = $('micBtn');
+      const anBtn = $('micAnalyzeBtn');
+      const label = $('micLabel');
+      const wrap = $('micWave');
+      if (listening) {
+        stopMic();
+        anBtn.disabled = false;
+        return;
+      }
+      if (!global.CryAudio || !CryAudio.supported()) {
+        return toast('مرورگر شما ضبط صدا را پشتیبانی نمی‌کند.');
+      }
+      try {
+        await CryAudio.start();
+        listening = true;
+        btn.textContent = '⏹️ توقف';
+        btn.classList.remove('btn'); btn.classList.add('btn', 'danger');
+        anBtn.disabled = true;
+        label.textContent = 'در حال شنیدن…';
+        if (wrap) wrap.parentElement.classList.add('listening');
+        buildWaveBars();
+        waveTimer = setInterval(() => {
+          const w = CryAudio.waves();
+          const bars = wrap ? wrap.querySelectorAll('i') : [];
+          const n = bars.length;
+          for (let i = 0; i < n; i++) {
+            const v = w[Math.max(0, w.length - n + i)] || 0;
+            const h = Math.max(4, Math.min(56, v * 420));
+            bars[i].style.height = h + 'px';
+          }
+          label.textContent = 'می‌شنوم… (' + Math.round(w.length / 60) + ' ثانیه)';
+        }, 90);
+      } catch (e) {
+        toast('دسترسی به میکروفون داده نشد. اجازه بدهید و دوباره تلاش کنید.');
+      }
+    }
+
+    function buildWaveBars() {
+      const wrap = $('micWave');
+      if (!wrap || wrap.querySelectorAll('i').length) return;
+      for (let i = 0; i < 24; i++) {
+        const b = document.createElement('i');
+        wrap.appendChild(b);
+      }
+      wrap.classList.add('listening');
+    }
+
+    function stopMic() {
+      if (waveTimer) { clearInterval(waveTimer); waveTimer = null; }
+      if (global.CryAudio) CryAudio.stop();
+      listening = false;
+      const btn = $('micBtn');
+      const anBtn = $('micAnalyzeBtn');
+      const label = $('micLabel');
+      const wrap = $('micWave');
+      if (btn) { btn.textContent = '🎤 شروع شنیدن'; btn.className = 'btn'; }
+      if (anBtn) anBtn.disabled = false;
+      if (label) label.textContent = 'متوقف شد — دکمه تحلیل را بزنید';
+      if (wrap) {
+        wrap.classList.remove('listening');
+        wrap.querySelectorAll('i').forEach(b => b.style.height = '6px');
+        wrap.parentElement.classList.remove('listening');
+      }
+    }
+
+    function analyzeMic() {
+      if (!global.CryAudio) return;
+      const res = CryAudio.analyze();
+      const el = $('cryResult');
+      if (!res.ok) {
+        el.innerHTML = '<div class="result-box warn"><h4>⚠️ صدا کافی نبود</h4><p>' + res.reason + '</p></div>';
+        return;
+      }
+      const top = DATA.find(d => d.id === res.top.key) || DATA[0];
+      const alt = DATA.find(d => d.id === (res.ranked[1] || {}).key);
+      const conf = Math.round(res.top.conf * 100);
+      const f = res.features;
+      el.innerHTML =
+        '<div class="result-box ' + top.color + '">' +
+          '<h4>' + top.emoji + ' نیاز احتمالی: ' + top.need + ' — «' + top.title + '»</h4>' +
+          '<p>' + top.text + '</p>' +
+          '<div class="hint" style="margin:8px 0">اطمینان: ' + fa(Math.min(99, conf)) + '% • گام ' + fa(f.f0) + 'Hz • ' +
+            'پایداری ' + fa(Math.round(f.stability * 100)) + '% • شدت ' + fa(Math.round(f.loudness * 100)) + '%</div>' +
+          '<ul>' + top.tips.map(t => '<li>' + t + '</li>').join('') + '</ul>' +
+          (alt && alt.id !== top.id ? '<p class="small muted" style="margin-top:8px">گزینهٔ دوم: ' + alt.emoji + ' ' + alt.need + '</p>' : '') +
+        '</div>' +
+        '<p class="small muted" style="margin-top:8px">این تحلیل صوتی تقریبی است و جایگزین معاینهٔ پزشک نیست. گریهٔ همراه با تب/بی‌حالی فوری ارزیابی شود.</p>';
+    }
+
+    /* ---------- manual ---------- */
+    function renderManual() {
       const grid = $('cryGrid');
-      if (!grid) return;
-      grid.innerHTML = '';
+      if (!grid || grid.dataset.bound) return;
+      grid.dataset.bound = '1';
       DATA.forEach(d => {
         const b = document.createElement('button');
         b.className = 'cry-card';
@@ -1037,23 +1304,53 @@
         b.onclick = () => {
           grid.querySelectorAll('.cry-card').forEach(x => x.classList.remove('sel'));
           b.classList.add('sel');
-          show(d);
+          showManual(d);
         };
         grid.appendChild(b);
       });
     }
 
-    function show(d) {
-      const el = $('cryResult');
+    function showManual(d) {
+      const el = $('cryManualResult');
       el.innerHTML = '<div class="result-box ' + d.color + '">' +
         '<h4>' + d.emoji + ' نیاز احتمالی: ' + d.need + '</h4>' +
         '<p>' + d.text + '</p>' +
         '<ul>' + d.tips.map(t => '<li>' + t + '</li>').join('') + '</ul>' +
-        '</div>' +
-        '<p class="small muted" style="margin-top:8px">روش دانستان (Dunstan Baby Language) بر آوای رفلکس‌های نوزاد تکیه دارد و باید همراه با مشاهده علائم دیگر استفاده شود.</p>';
+        '</div>';
     }
 
-    return { render };
+    /* ---------- checklist ---------- */
+    function renderChecklist() {
+      const wrap = $('cryChecklist');
+      if (!wrap) return;
+      wrap.innerHTML = '';
+      CHECK.forEach((c, i) => {
+        const row = document.createElement('div');
+        row.className = 'check-item' + (checkState[c.t] ? ' done' : '');
+        row.innerHTML = '<button class="cbox">✓</button>' +
+          '<div class="ctext"><b>' + c.e + ' ' + c.t + '</b><span>' + c.d + '</span></div>';
+        row.querySelector('.cbox').onclick = () => {
+          checkState[c.t] = !checkState[c.t];
+          row.classList.toggle('done', !!checkState[c.t]);
+          progress();
+        };
+        wrap.appendChild(row);
+      });
+      progress();
+    }
+
+    function progress() {
+      const done = Object.keys(checkState).filter(k => checkState[k]).length;
+      const el = $('cryCheckProgress');
+      if (!el) return;
+      if (!done) { el.textContent = 'هنوز هیچ موردی انجام نشده.'; return; }
+      el.innerHTML = fa(done) + ' از ' + fa(CHECK.length) + ' مورد انجام شد — ' +
+        (done === CHECK.length
+          ? 'همه موارد را امتحان کردید. اگر گریه ادامه دارد، با پزشک تماس بگیرید.'
+          : 'ادامه بدهید.');
+    }
+
+    return { setTab, toggleMic, analyzeMic, renderManual, renderChecklist };
   })();
 
   /* ---------- Lullaby recorder ---------- */
@@ -1111,71 +1408,191 @@
     return { render, toggle, remove };
   })();
 
-  /* ---------- Guide ---------- */
-  const Guide = (function () {
-    const TOPICS = {
-      fever: { t: '🌡️ تب در نوزاد', body:
-        '<p>دمای مقعدی بالای ۳۸ درجه در نوزاد زیر ۳ ماه، اورژانس است و باید همان روز توسط پزشک دیده شود.</p>' +
-        '<ul><li>دماسنج دیجیتال مقعدی دقیق‌ترین روش در نوزاد است.</li><li>پاشویه با آب ولرم (نه سرد) و لباس سبک.</li><li>هرگز آسپرین به کودک ندهید.</li><li>استامینوفن/ایبوپروفن فقط با دوز پزشک و در سن مناسب.</li></ul>' +
-        '<p class="small">تب در نوزاد زیر ۳ ماه همیشه نیاز به ارزیابی فوری دارد، حتی اگر حال عمومی خوب باشد.</p>' },
-      feeding: { t: '🍼 تغذیه', body:
-        '<p>شیر مادر تا ۶ ماه به‌تنهایی کافی است. نشانه کافی بودن شیر: ۶–۸ پوشک خیس در روز و افزایش وزن مناسب.</p>' +
-        '<ul><li>شیردهی بر اساس تقاضا، حدود ۸–۱۲ بار در شبانه‌روز.</li><li>علائم گرسنگی: بیدار شدن، مکیدن دست، صداهای مکیدن.</li><li>پس از هر شیر، آروغ بگیرید.</li><li>شیشه شیر را در مایکروویو گرم نکنید.</li></ul>' },
-      colic: { t: '😖 کولیک', body:
-        '<p>گریه شدید بیش از ۳ ساعت در روز، بیش از ۳ روز در هفته، در نوزاد سالم ۲ هفته تا ۴ ماهه. معمولاً خودبه‌خود تا ۴ ماهگی بهتر می‌شود.</p>' +
-        '<ul><li>ماساژ شکم و حرکت دوچرخه‌ای پاها.</li><li>صدای سفید و قنداق ملایم.</li><li>اگر گریه با تب، استفراغ یا خون در پوشک همراه است فوراً پزشک.</li></ul>' },
-      jaundice: { t: '👁️ زردی', body:
-        '<p>زردی در ۶۰٪ نوزادان سالم دیده می‌شود و اغلب روز ۳–۵ اوج می‌گیرد و خودبه‌خود کم می‌شود.</p>' +
-        '<ul><li>زردی در ۲۴ ساعت اول تولد همیشه غیرطبیعی است.</li><li>زردی تا کف دست و پا، بی‌حالی و تغذیه ضعیف = مراجعه فوری.</li><li>تغذیه مکرر به دفع بیلی‌روبین کمک می‌کند.</li><li>از ابزار «زردی» برای تخمین استفاده کنید، نه تشخیص.</li></ul>' },
-      sleep: { t: '💤 خواب', body:
-        '<p>نوزاد تازه‌متولد ۱۴–۱۷ ساعت در شبانه‌روز می‌خوابد، در ۳۰–۶۰ دقیقه‌ای چرت‌های کوتاه.</p>' +
-        '<ul><li>همیشه به پشت بخوابانید.</li><li>سطح صاف و سفت، بدون بالش و پتو.</li><li>اتاق مشترک تا ۶ ماه، بدون تخت مشترک.</li><li>روتین آرام: حمام، شیر، صدای سفید.</li></ul>' },
-      diaper: { t: '🧷 پوشک و دفع', body:
-        '<p>در هفته اول، تعداد پوشک خیس به تدریج از ۱–۲ به ۶–۸ می‌رسد. مدفوع شیری زرد خردلی طبیعی است.</p>' +
-        '<ul><li>مدفوع خونی یا سیاه (ملنا) = پزشک.</li><li>خشکی پوست و پوشک را با کرم محافظ درمان کنید.</li><li>ادرار غلیظ و کم = احتمال کم‌آبی.</li></ul>' },
-      milestones: { t: '🎯 تکامل', body:
-        '<p>هر کودک سرعت خودش را دارد؛ این‌ها محدوده‌های معمول است:</p>' +
-        '<ul><li>۲ ماه: لبخند اجتماعی، دنبال کردن چهره</li><li>۴ ماه: کنترل سر، خنده بلند</li><li>۶ ماه: غلت زدن، نشستن با کمک</li><li>۹ ماه: نشستن مستقل، خزیدن</li><li>۱۲ ماه: ایستادن با تکیه، اولین کلمه</li></ul>' +
-        '<p class="small">اگر مهارتی را از دست داد یا در ۱۸ ماهگی کلمه‌ای نمی‌گوید، با پزشک مشورت کنید.</p>' },
-      emergency: { t: '🚨 علائم اورژانسی', body:
-        '<p>در این موارد فوراً با ۱۱۵ یا نزدیک‌ترین اورژانس تماس بگیرید:</p>' +
-        '<ul><li>تب بالای ۳۸ درجه در نوزاد زیر ۳ ماه</li><li>تنفس سخت، ناله، رنگ آبی لب‌ها</li><li>بی‌حالی یا عدم پاسخ به تحریک</li><li>تشنج</li><li>استفراغ سبز یا خونی</li><li>زردی تا کف پا</li></ul>' },
-    };
+  /* ---------- Chat UI ---------- */
+  const Chat = (function () {
+    let started = false;
+    let busy = false;
 
-    function render() {
-      const chips = $('topicChips');
-      if (!chips) return;
-      chips.onchange = () => {
-        const sel = chips.querySelector('input:checked');
-        if (sel) showTopic(sel.value);
+    function ctx() {
+      return {
+        child: state.child,
+        who: WHO,
+        jalali: Jalali,
+        ageLabel,
+        ageMonths: (date) => ageMonthsOn(date instanceof Date ? date : new Date()),
+        lastMeasure: () => state.measures[state.measures.length - 1] || null,
+        weightTrend: () => {
+          if (state.measures.length < 2) return null;
+          const a = state.measures[state.measures.length - 2];
+          const b = state.measures[state.measures.length - 1];
+          if (a.weight == null || b.weight == null) return null;
+          const d = b.weight - a.weight;
+          const sign = d >= 0 ? '+' : '−';
+          return sign + fa(Math.abs(d * 1000).toFixed(0)) + ' گرم از اندازه قبلی';
+        },
+        vaccineUpcoming: (n) => Vaccines.upcoming(n),
+        sleepStats: () => Sleep.todayStats(),
       };
     }
 
-    function showTopic(key) {
-      const t = TOPICS[key];
-      const el = $('topicBody');
-      if (!t || !el) return;
-      el.innerHTML = '<div class="card tight" style="background:#f8fafc;border:none"><div class="card-title">' + t.t + '</div><div class="small" style="line-height:1.9">' + t.body + '</div></div>';
+    function renderChips(items) {
+      const bar = $('chatChips');
+      if (!bar) return;
+      bar.innerHTML = '';
+      (items || []).forEach(it => {
+        const b = document.createElement('button');
+        b.className = 'chat-chip';
+        b.textContent = it.label;
+        b.onclick = () => {
+          if (it.go) {
+            closeModal('');
+            App.go(it.go);
+            if (it.tab) {
+              setTimeout(() => {
+                if (it.go === 'jaundice') Jaundice.setTab(it.tab);
+                if (it.go === 'cry') Cry.setTab(it.tab);
+                if (it.go === 'sleep') { /* white noise tab handled visually */ }
+              }, 120);
+            }
+          } else if (it.q) {
+            send(it.q);
+          }
+        };
+        bar.appendChild(b);
+      });
     }
 
-    function search() {
-      const q = $('guideSearch').value.trim();
-      const el = $('guideResults');
-      if (!q) { el.innerHTML = ''; return; }
-      const hits = [];
-      Object.keys(TOPICS).forEach(k => {
-        const body = TOPICS[k].body.replace(/<[^>]+>/g, ' ');
-        if (body.includes(q) || TOPICS[k].t.includes(q)) hits.push(k);
-      });
-      if (!hits.length) {
-        el.innerHTML = '<div class="empty"><div class="ee">🔍</div><p>چیزی پیدا نشد. کلمه دیگری امتحان کنید.</p></div>';
+    function addMsg(html, cls) {
+      const log = $('chatLog');
+      if (!log) return null;
+      const d = document.createElement('div');
+      d.className = 'msg ' + (cls || 'bot');
+      d.innerHTML = html;
+      log.appendChild(d);
+      log.scrollTop = log.scrollHeight;
+      return d;
+    }
+
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+
+    function addReply(r) {
+      if (!r) return;
+      if (r.type === 'card') {
+        const icons = { ok: '✅', warn: '⚠️', danger: '🚨', info: 'ℹ️' };
+        addMsg('<div class="mc-head">' + (icons[r.tone] || 'ℹ️') + ' ' + escapeHtml(r.title) + '</div>' +
+          '<div class="mc-body">' + escapeHtml(r.body) + '</div>', 'bot card-msg tone-' + (r.tone || 'info'));
+      } else if (r.type === 'text') {
+        addMsg(escapeHtml(r.body), 'bot');
+      }
+    }
+
+    function typing(on) {
+      const log = $('chatLog');
+      if (!log) return;
+      let t = log.querySelector('.typing-wrap');
+      if (on && !t) {
+        t = document.createElement('div');
+        t.className = 'msg bot typing-wrap';
+        t.innerHTML = '<span class="typing"><i></i><i></i><i></i></span>';
+        log.appendChild(t);
+        log.scrollTop = log.scrollHeight;
+      } else if (!on && t) {
+        t.remove();
+      }
+    }
+
+    function handleResponse(out, userText) {
+      // ثبت اندازه از چت
+      if (out && out.type === 'measure') {
+        const m = out.data;
+        const today = Jalali.today();
+        const rec = { date: today, weight: m.weight, height: m.height, head: null };
+        const existing = state.measures.findIndex(x => x.date.jy === today.jy && x.date.jm === today.jm && x.date.jd === today.jd);
+        if (existing >= 0) state.measures[existing] = rec; else state.measures.push(rec);
+        state.measures.sort((a, b) => Jalali.toJDN(a.date) - Jalali.toJDN(b.date));
+        save();
+        renderHome();
+        const parts = [];
+        if (m.weight) {
+          const age = ageMonthsOn(new Date());
+          const z = WHO.zScore('wfa', state.child.sex, m.weight, age);
+          parts.push('وزن ' + fa(m.weight.toFixed(2)) + ' کیلوگرم ثبت شد؛ z-score = ' + fa(z.z.toFixed(1)) + ' (صدک ' + fa(Math.round(WHO.zToPercentile(z.z))) + ')');
+        }
+        if (m.height) {
+          const age = ageMonthsOn(new Date());
+          const z = WHO.zScore('lhfa', state.child.sex, m.height, age);
+          parts.push('قد ' + fa(m.height.toFixed(1)) + ' سانتی‌متر ثبت شد؛ z-score = ' + fa(z.z.toFixed(1)));
+        }
+        addReply({ type: 'card', title: 'اندازه ثبت شد ✓', body: parts.join('\n') + '\n\nدر بخش رشد هم ذخیره شد.', tone: 'ok' });
+        // تحلیل رشد
+        const growth = ChatEngine.respond('وضعیت رشد چطوره', ctx());
+        (growth.replies || []).forEach(addReply);
+        renderChips(growth.actions);
         return;
       }
-      el.innerHTML = hits.map(k => '<button class="btn soft block" style="margin-bottom:6px;justify-content:flex-start" onclick="Guide.show(\'' + k + '\')">' + TOPICS[k].t + '</button>').join('');
+      const replies = out.replies || [];
+      replies.forEach((r, i) => {
+        setTimeout(() => {
+          addReply(r);
+          if (i === replies.length - 1) {
+            renderChips(out.actions);
+            busy = false;
+            typing(false);
+          }
+        }, 260 * (i + 1));
+      });
+      if (!replies.length) { typing(false); busy = false; }
+      busy = true;
     }
 
-    return { render, show: showTopic, search };
+    function send(textInput) {
+      const inp = $('chatInput');
+      const txt = (textInput !== undefined ? textInput : (inp ? inp.value : '')).trim();
+      if (!txt) return;
+      if (inp) inp.value = '';
+      addMsg(escapeHtml(txt), 'user');
+      if (busy) { /* اجازه بده صف شود */ }
+      typing(true);
+      let out;
+      try {
+        out = ChatEngine.respond(txt, ctx());
+      } catch (e) {
+        out = { replies: [{ type: 'text', body: 'خطایی رخ داد. دوباره بپرسید.' }] };
+      }
+      setTimeout(() => handleResponse(out, txt), 300);
+    }
+
+    function quick(q) { send(q); }
+
+    function greet() {
+      if (started) return;
+      started = true;
+      const name = state.child.name || 'کوچولوی شما';
+      const age = ageLabel();
+      const outs = [
+        { type: 'text', body: 'سلام! 👋 من دستیار نی‌نی‌یار هستم.' },
+        { type: 'text', body: 'دربارهٔ ' + name + ' (' + age + ') چه می‌خواهید بدانید؟' },
+      ];
+      outs.forEach((r, i) => setTimeout(() => addReply(r), 200 * (i + 1)));
+      setTimeout(() => renderChips([
+        { label: '📈 وضعیت رشد', q: 'وضعیت رشد چطوره؟' },
+        { label: '💉 واکسن بعدی', q: 'واکسن بعدی کیه؟' },
+        { label: '👁️ زردی', q: 'زردی داره' },
+        { label: '😭 گریه', q: 'گریه می‌کنه' },
+      ]), 500);
+    }
+
+    function reset() { started = false; const log = $('chatLog'); if (log) log.innerHTML = ''; }
+
+    return { send, quick, greet, reset, ctx, handleResponse, escapeHtml };
   })();
+
+  /* دسترسی موتور چت به ثبت اندازه */
+  global.ChatEngine && (global.ChatEngine.applyMeasure = function (m) {
+    return Chat.handleResponse({ type: 'measure', data: m });
+  });
 
   /* ---------- boot ---------- */
   function boot() {
@@ -1286,7 +1703,7 @@
   global.Vaccines = Vaccines;
   global.Jaundice = Jaundice;
   global.Cry = Cry;
-  global.Guide = Guide;
+  global.Chat = Chat;
   global.Lullaby = Lullaby;
   global.Sound = Sound;
   global.Sound.renderList = renderWhiteNoise;

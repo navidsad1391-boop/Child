@@ -320,6 +320,14 @@
           <div class="mic-wave" id="micWave"></div>
           <div class="mic-label" id="micLabel">آماده</div>
         </div>
+        <div id="cryPlayback" style="display:none;margin-top:9px"></div>
+        <div class="cry-live" id="cryLive" style="display:none">
+          <div class="cl-row">
+            <span class="cl-dot" id="cryLiveDot"></span>
+            <span id="cryLiveText">در حال گوش دادن…</span>
+          </div>
+          <div class="cl-meter"><div class="cl-fill" id="cryLiveFill"></div></div>
+        </div>
         <div class="row mt">
           <button class="btn" id="micBtn" style="flex:1" onclick="Cry.toggleMic()">🎤 شروع شنیدن</button>
           <button class="btn soft" id="micAnalyzeBtn" onclick="Cry.analyzeMic()" disabled>تحلیل</button>

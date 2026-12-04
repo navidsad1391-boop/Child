@@ -1066,6 +1066,94 @@
           : 'هنوز اندازه‌ای ثبت نشده — فرم پایین را پر کنید', W / 2, pad.t + ih / 2);
       }
 
+      /* ================= ۸.۵) یک نقطه: درخت موقعیت ================= */
+      if (inRange.length === 1) {
+        const p0 = inRange[0];
+        const x0 = X(p0.m);
+        const yRaw = Y(p0.v);
+        const y0 = Math.max(pad.t + 2, Math.min(pad.t + ih - 2, yRaw));
+        const inside = yRaw >= pad.t + 2 && yRaw <= pad.t + ih - 2;
+
+        // الف) خط عمودی از نقطه به محور — سن را نشان می‌دهد
+        ctx.save();
+        ctx.setLineDash([3, 4]);
+        ctx.strokeStyle = 'rgba(15,23,42,.22)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(x0, pad.t);
+        ctx.lineTo(x0, pad.t + ih);
+        ctx.stroke();
+
+        // ب) خط افقی از نقطه تا محور y — مقدار را نشان می‌دهد
+        ctx.beginPath();
+        ctx.moveTo(pad.l, y0);
+        ctx.lineTo(W - pad.r, y0);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+
+        // ج) مقایسه: نقطهٔ میانه (P50) در همان سن با خط افقی
+        const lms0 = WHO.lmsAt(ind, sex, p0.m);
+        const med0 = lms0[1];
+        const yMed = Y(med0);
+        if (Math.abs(yMed - y0) > 3) {
+          ctx.save();
+          ctx.setLineDash([2, 3]);
+          ctx.strokeStyle = 'rgba(37,99,235,.35)';
+          ctx.beginPath();
+          ctx.moveTo(x0, y0);
+          ctx.lineTo(x0, Math.max(pad.t + 1, Math.min(pad.t + ih - 1, yMed)));
+          ctx.stroke();
+          ctx.restore();
+          // برچسب فاصله
+          const diff = p0.v - med0;
+          const unit = ind === 'wfa' ? 'kg' : 'cm';
+          const dLbl = (diff >= 0 ? '+' : '−') + fa(Math.abs(diff).toFixed(ind === 'wfa' ? 2 : 1)) + ' ' + unit;
+          const midY = (y0 + yMed) / 2;
+          ctx.fillStyle = 'rgba(37,99,235,.9)';
+          ctx.font = '700 8.5px Vazirmatn, sans-serif';
+          ctx.textAlign = 'right';
+          ctx.fillText(dLbl, x0 - 6, Math.max(pad.t + 10, Math.min(pad.t + ih - 4, midY + 3)));
+        }
+
+        // د) حلقهٔ تاکید و برچسب مقدار روی نقطه
+        ctx.beginPath();
+        ctx.arc(x0, y0, 13, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(15,23,42,.07)';
+        ctx.fill();
+
+        const tone = Math.abs(p0.z || 0) <= 2 ? '#16a34a' : Math.abs(p0.z || 0) <= 3 ? '#f59e0b' : '#dc2626';
+        const vLbl = fa(p0.v.toFixed(ind === 'wfa' ? 2 : 1)) + (ind === 'wfa' ? ' kg' : ' cm');
+        ctx.font = '800 10px Vazirmatn, sans-serif';
+        const tw = ctx.measureText ? ctx.measureText(vLbl).width : 34;
+        const bx = Math.min(W - pad.r - tw - 14, Math.max(pad.l + 2, x0 + 12));
+        const by = Math.max(pad.t + 2, y0 - 24);
+        // حباب برچسب
+        roundRect(ctx, bx - 5, by - 2, tw + 12, 17, 6);
+        ctx.fillStyle = '#fff';
+        ctx.fill();
+        ctx.strokeStyle = tone;
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+        ctx.fillStyle = tone;
+        ctx.textAlign = 'left';
+        ctx.fillText(vLbl, bx + 1, by + 11);
+
+        // ه) خط از نقطه تا لبه (فلش) اگر بیرون است
+        if (!inside) {
+          ctx.beginPath();
+          const up = yRaw < pad.t;
+          const ay = up ? y0 - 16 : y0 + 16;
+          ctx.moveTo(x0, y0);
+          ctx.lineTo(x0, ay);
+          ctx.strokeStyle = tone;
+          ctx.lineWidth = 1.6;
+          ctx.setLineDash([3, 3]);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+      }
+
       /* ================= ۹) هشدار بیرون‌بودن ================= */
       const warn = $('gOutlier');
       if (warn) {
@@ -1152,6 +1240,21 @@
       const box = $('gPointInfo');
       if (box) { box.style.display = 'none'; box.innerHTML = ''; }
       redraw();
+    }
+
+    /* مستطیل گرد (برای حباب برچسب) */
+    function roundRect(c, x, y, w, h, r) {
+      c.beginPath();
+      c.moveTo(x + r, y);
+      c.lineTo(x + w - r, y);
+      c.quadraticCurveTo(x + w, y, x + w, y + r);
+      c.lineTo(x + w, y + h - r);
+      c.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+      c.lineTo(x + r, y + h);
+      c.quadraticCurveTo(x, y + h, x, y + h - r);
+      c.lineTo(x, y + r);
+      c.quadraticCurveTo(x, y, x + r, y);
+      c.closePath();
     }
 
     /* اجرای fn بعد از چیدمان نهایی (با fallback برای مرورگرهای قدیمی) */
@@ -2047,6 +2150,12 @@
         label.textContent = 'در حال شنیدن…';
         if (wrap) wrap.parentElement.classList.add('listening');
         buildWaveBars();
+        // ضبط هم شروع شود تا بتوان دوباره گوش داد
+        if (CryAudio.startRecording) {
+          CryAudio.startRecording().then(function (okRec) {
+            lastRecOk = okRec;
+          }).catch(function () { lastRecOk = false; });
+        }
         waveTimer = setInterval(() => {
           const w = CryAudio.waves();
           const bars = wrap ? wrap.querySelectorAll('i') : [];
@@ -2057,9 +2166,52 @@
             bars[i].style.height = h + 'px';
           }
           label.textContent = 'می‌شنوم… (' + Math.round(w.length / 60) + ' ثانیه)';
+          updateCryLive();
         }, 90);
       } catch (e) {
         toast('دسترسی به میکروفون داده نشد. اجازه بدهید و دوباره تلاش کنید.');
+      }
+    }
+
+    let lastRecUrl = null;
+    let lastRecOk = false;
+
+    /* دکمهٔ پخش دوبارهٔ صدای ضبط‌شده */
+    function showPlayback() {
+      const el = $('cryPlayback');
+      if (!el || !lastRecUrl) return;
+      el.style.display = 'block';
+      el.innerHTML = '<audio controls preload="metadata" style="width:100%" src="' + lastRecUrl + '"></audio>' +
+        '<p class="hint" style="margin:6px 0 0">صدای ضبط‌شده — می‌توانید دوباره گوش کنید.</p>';
+    }
+
+    /* نشانگر زنده: آیا همین حالا صدای گریه می‌شنویم؟ */
+    function updateCryLive() {
+      const box = $('cryLive');
+      if (!box || !global.CryAudio) return;
+      box.style.display = 'block';
+      const r = CryAudio.liveReading ? CryAudio.liveReading() : { rms: 0, f0: 0, voiced: 0 };
+      const dot = $('cryLiveDot');
+      const txt = $('cryLiveText');
+      const fill = $('cryLiveFill');
+
+      // صدای گریه: F0 در بازه + انرژی
+      const isCry = r.f0 >= 250 && r.f0 <= 720 && r.rms > 0.012;
+      const isLoud = r.rms > 0.008;
+
+      if (fill) fill.style.width = Math.min(100, Math.round(r.rms / 0.12 * 100)) + '%';
+
+      if (dot) {
+        dot.className = 'cl-dot' + (isCry ? ' cry' : isLoud ? ' sound' : '');
+      }
+      if (txt) {
+        if (isCry) {
+          txt.innerHTML = '<b style="color:#16a34a">صدای گریه</b> — ' + fa(Math.round(r.f0)) + ' هرتز';
+        } else if (isLoud) {
+          txt.textContent = 'صدا هست ولی شبیه گریه نیست';
+        } else {
+          txt.textContent = 'سکوت — نزدیک‌تر بگیرید';
+        }
       }
     }
 
@@ -2074,8 +2226,18 @@
     }
 
     function stopMic() {
+      const lb = $('cryLive');
+      if (lb) lb.style.display = 'none';
       if (waveTimer) { clearInterval(waveTimer); waveTimer = null; }
-      if (global.CryAudio) CryAudio.stop();
+      if (global.CryAudio) {
+        const wasRec = lastRecOk;
+        CryAudio.stop();
+        if (wasRec && CryAudio.stopRecording) {
+          CryAudio.stopRecording().then(function (url) {
+            if (url) { lastRecUrl = url; showPlayback(); }
+          }).catch(function () {});
+        }
+      }
       listening = false;
       const btn = $('micBtn');
       const anBtn = $('micAnalyzeBtn');
@@ -2093,26 +2255,99 @@
 
     function analyzeMic() {
       if (!global.CryAudio) return;
-      const res = CryAudio.analyze();
       const el = $('cryResult');
+      const res = CryAudio.analyze();
+
       if (!res.ok) {
-        el.innerHTML = '<div class="result-box warn"><h4>⚠️ صدا کافی نبود</h4><p>' + res.reason + '</p></div>';
+        el.innerHTML = '<div class="result-box warn"><h4>⚠️ صدا کافی نبود</h4><p>' +
+          (res.reason || 'دوباره تلاش کنید.') + '</p></div>';
         return;
       }
+
+      /* ---------- حالت ۱: صدا گریه نیست ---------- */
+      if (res.verdict === 'not-cry') {
+        el.innerHTML =
+          '<div class="result-box danger">' +
+            '<h4>🔇 ' + res.label + '</h4>' +
+            '<p>امتیاز گریه: <b>' + fa(res.score) + ' از ۱۰۰</b> — زیر آستانهٔ تشخیص. ' +
+            'ممکن است صدای محیط، تلویزیون، صحبت بزرگسال یا سکوت باشد.</p>' +
+            '<div class="cry-detail">' +
+              detailRow('مدت ضبط', fa(res.seconds) + ' ثانیه') +
+              detailRow('فرکانس پایه', res.details.f0 ? fa(res.details.f0) + ' هرتز' : 'یافت نشد') +
+              detailRow('سهم صدای بلند', fa(Math.round(res.details.loudRatio * 100)) + '%') +
+              detailRow('هارمونیسیتی', fa(res.details.harm.toFixed(2))) +
+            '</div>' +
+            '<p class="small muted" style="margin-top:8px">میکروفون را در فاصلهٔ ۳۰ سانتی‌متری نوزاد بگیرید و وقتی گریه می‌کند دوباره بزنید.</p>' +
+          '</div>';
+        return;
+      }
+
+      /* ---------- حالت ۲: شاید گریه ---------- */
+      if (res.verdict === 'maybe') {
+        el.innerHTML =
+          '<div class="result-box warn">' +
+            '<h4>❓ ' + res.label + '</h4>' +
+            '<p>امتیاز گریه: <b>' + fa(res.score) + ' از ۱۰۰</b>. صدا شبیه گریه بود ولی نشانه‌ها کامل نبود ' +
+            '(مثلاً گریه کوتاه یا میکروفون دور).</p>' +
+            '<div class="cry-detail">' +
+              detailRow('مدت گریهٔ پیوسته', fa(res.details.longestCry) + ' ثانیه') +
+              detailRow('فرکانس پایه', res.details.f0 ? fa(res.details.f0) + ' هرتز' : '—') +
+              detailRow('هارمونیسیتی', fa(res.details.harm.toFixed(2))) +
+            '</div>' +
+            (res.classify && res.classify.ok
+              ? '<p style="margin-top:10px"><b>نزدیک‌ترین آوا:</b> ' +
+                (DATA.find(d => d.id === res.top.key) || DATA[0]).emoji + ' «' +
+                (DATA.find(d => d.id === res.top.key) || DATA[0]).title + '» — با تردید</p>'
+              : '') +
+            '<p class="small muted" style="margin-top:8px">برای نتیجهٔ دقیق‌تر، ۱۰ ثانیهٔ پیوسته ضبط کنید یا از حالت «دستی» استفاده کنید.</p>' +
+          '</div>';
+        return;
+      }
+
+      /* ---------- حالت ۳: گریه تشخیص داده شد ---------- */
+      const cls = res.classify;
+      if (!cls || !cls.ok) {
+        el.innerHTML =
+          '<div class="result-box ok"><h4>✅ ' + res.label + '</h4>' +
+          '<p>' + (cls ? cls.reason : 'داده کافی نبود.') + '</p></div>';
+        return;
+      }
+
       const top = DATA.find(d => d.id === res.top.key) || DATA[0];
       const alt = DATA.find(d => d.id === (res.ranked[1] || {}).key);
       const conf = Math.round(res.top.conf * 100);
-      const f = res.features;
+      const feats = cls.features || {};
+
       el.innerHTML =
+        '<div class="cry-verdict">' +
+          '<span class="cv-ic">🔊</span>' +
+          '<div><b>گریه تشخیص داده شد</b><small>امتیاز ' + fa(res.score) + ' از ۱۰۰</small></div>' +
+        '</div>' +
         '<div class="result-box ' + top.color + '">' +
           '<h4>' + top.emoji + ' نیاز احتمالی: ' + top.need + ' — «' + top.title + '»</h4>' +
           '<p>' + top.text + '</p>' +
-          '<div class="hint" style="margin:8px 0">اطمینان: ' + fa(Math.min(99, conf)) + '% • گام ' + fa(f.f0) + 'Hz • ' +
-            'پایداری ' + fa(Math.round(f.stability * 100)) + '% • شدت ' + fa(Math.round(f.loudness * 100)) + '%</div>' +
+          (cls.uncertain
+            ? '<div class="cry-unsure">⚠️ دو حالت نزدیک بودند — این حدس مطمئن نیست. علائم دیگر را با چک‌لیست بررسی کنید.</div>'
+            : '') +
+          '<div class="hint" style="margin:8px 0">اطمینان: ' + fa(Math.min(99, conf)) + '% • گام ' +
+            fa(feats.f0 || 0) + 'Hz • پایداری ' + fa(Math.round((cls.features.stability || 0) * 100)) + '%</div>' +
           '<ul>' + top.tips.map(t => '<li>' + t + '</li>').join('') + '</ul>' +
-          (alt && alt.id !== top.id ? '<p class="small muted" style="margin-top:8px">گزینهٔ دوم: ' + alt.emoji + ' ' + alt.need + '</p>' : '') +
+          (alt && alt.id !== top.id
+            ? '<p class="small muted" style="margin-top:8px">گزینهٔ دوم: ' + alt.emoji + ' ' + alt.need + '</p>'
+            : '') +
         '</div>' +
-        '<p class="small muted" style="margin-top:8px">این تحلیل صوتی تقریبی است و جایگزین معاینهٔ پزشک نیست. گریهٔ همراه با تب/بی‌حالی فوری ارزیابی شود.</p>';
+        '<div class="cry-detail">' +
+          detailRow('مدت گریه', fa(res.details.longestCry) + ' ثانیه') +
+          detailRow('فرکانس پایه', fa(feats.f0 || 0) + ' هرتز') +
+          detailRow('هارمونیسیتی', fa((res.details.harm || 0).toFixed(2))) +
+          detailRow('الگوی برست', fa(feats.bursts || 0) + ' بار') +
+        '</div>' +
+        '<p class="small muted" style="margin-top:8px">این تحلیل صوتی تقریبی است و جایگزین معاینهٔ پزشک نیست. ' +
+          'گریهٔ همراه با تب/بی‌حالی فوری ارزیابی شود.</p>';
+    }
+
+    function detailRow(k, v) {
+      return '<div class="drow"><span>' + k + '</span><b>' + v + '</b></div>';
     }
 
     /* ---------- manual ---------- */

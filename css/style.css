@@ -739,3 +739,76 @@ body.dark .tc { background: #0e1729; border-color: #1e2a44; }
 .tc b { font-size: 15px; font-weight: 800; color: var(--text); line-height: 1.1; }
 .tc small { font-size: 8.5px; color: var(--text-3); }
 .tc em { font-style: normal; font-size: 8px; color: var(--text-3); opacity: .85; margin-top: 2px; }
+
+/* ---------- پنل جزئیات نقطهٔ نمودار ---------- */
+.point-info {
+  margin-top: 8px; background: #f8fafc; border: 1px solid #e6edf7; border-radius: 12px;
+  padding: 9px 11px;
+}
+body.dark .point-info { background: #0e1729; border-color: #1e2a44; }
+.pi-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 7px; }
+.pi-head b { font-size: 11.5px; font-weight: 800; color: var(--text); }
+.pi-x {
+  width: 20px; height: 20px; border-radius: 6px; background: #eef2f9; color: var(--text-2);
+  font-size: 10px; display: grid; place-items: center; flex: none;
+}
+body.dark .pi-x { background: #1a2740; }
+.pi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.pi-grid > div { text-align: center; }
+.pi-grid span { display: block; font-size: 8.5px; color: var(--text-3); margin-bottom: 1px; }
+.pi-grid b { display: block; font-size: 12px; font-weight: 800; color: var(--text); }
+.pi-tone {
+  margin-top: 7px; font-size: 10px; font-weight: 700; text-align: center;
+  padding: 4px 8px; border-radius: 8px;
+}
+#growthCanvas { transition: opacity .12s linear; }
+
+/* ---------- همگام‌سازی والدین ---------- */
+.sync-state {
+  display: flex; align-items: center; gap: 10px; padding: 11px 12px;
+  background: #f8fafc; border-radius: 12px; margin-top: 10px;
+}
+body.dark .sync-state { background: #101a2e; }
+.ss-dot { width: 10px; height: 10px; border-radius: 50%; background: #94a3b8; flex: none; }
+.sync-state b { display: block; font-size: 12px; font-weight: 800; color: var(--text); }
+.sync-state small { font-size: 9.5px; color: var(--text-3); }
+
+.sync-code {
+  font-size: 27px; font-weight: 900; letter-spacing: 6px; text-align: center;
+  color: var(--primary); background: #eff6ff; border: 1.5px dashed #bfdbfe;
+  border-radius: 13px; padding: 12px 8px; font-variant-numeric: tabular-nums;
+}
+body.dark .sync-code { background: #0d1c33; border-color: #1e3a63; }
+
+.sync-qr {
+  display: block; margin: 0 auto; border-radius: 10px; background: #fff;
+  padding: 8px; box-shadow: 0 2px 12px rgba(15,23,42,.09);
+}
+
+.sync-ok {
+  background: #f0fdf4; color: #15803d; border: 1px solid #bbf7d0;
+  border-radius: 9px; padding: 7px 10px; font-size: 10.5px; line-height: 1.7;
+}
+.sync-warn {
+  background: #fffbeb; color: #92400e; border: 1px solid #fde68a;
+  border-radius: 9px; padding: 7px 10px; font-size: 10.5px;
+}
+.sync-bad {
+  background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca;
+  border-radius: 9px; padding: 7px 10px; font-size: 10.5px;
+}
+body.dark .sync-ok { background: #08240f; border-color: #14532d; color: #86efac; }
+body.dark .sync-warn { background: #2a2108; border-color: #78550f; color: #fcd34d; }
+body.dark .sync-bad { background: #2a0f0f; border-color: #7f1d1d; color: #fca5a5; }
+
+#syncBundle { font-family: monospace; word-break: break-all; direction: ltr; text-align: left; }
+/* نوار پایین با آیتم بیشتر → اسکرول افقی به‌جای فشرده‌شدن */
+.bottom-nav { overflow-x: auto; scrollbar-width: none; }
+.bottom-nav::-webkit-scrollbar { display: none; }
+.bottom-nav .nav-btn { min-width: 58px; flex: 1 0 auto; }
+
+.sync-transfer {
+  font-size: 10px; font-family: monospace; direction: ltr; text-align: left;
+  word-break: break-all; line-height: 1.5; background: #f8fafc;
+}
+body.dark .sync-transfer { background: #101a2e; }

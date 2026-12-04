@@ -37,6 +37,7 @@
     <button class="tab" data-view="cry" onclick="App.go('cry')">😭 گریه</button>
     <button class="tab" data-view="sleep" onclick="App.go('sleep')">💤 خواب</button>
     <button class="tab" data-view="feed" onclick="App.go('feed')">🍼 شیر</button>
+    <button class="tab" data-view="sync" onclick="App.go('sync')">👨‍👩‍👧 والدین</button>
     <button class="tab" data-view="doctor" onclick="App.go('doctor')">💬 چت</button>
   </nav>
 
@@ -64,6 +65,7 @@
           <button onclick="App.go('feed')"><span class="qi" style="background:#fdf2f8">🍼</span>شیر</button>
           <button onclick="App.go('cry')"><span class="qi" style="background:#fef2f2">😭</span>گریه</button>
           <button onclick="App.go('doctor')"><span class="qi" style="background:#f0f9ff">💬</span>چت</button>
+          <button onclick="App.go('sync')"><span class="qi" style="background:#faf5ff">👨‍👩‍👧</span>والدین</button>
           <button onclick="App.openProfile()"><span class="qi" style="background:#f8fafc">👤</span>پروفایل</button>
         </div>
       </div>
@@ -94,7 +96,7 @@
         <div class="grid-2">
           <div class="field">
             <label>نوع شاخص</label>
-            <select class="select" id="gIndicator" onchange="Growth.redraw()">
+            <select class="select" id="gIndicator" onchange="Growth.switchIndicator()">
               <option value="wfa">وزن برای سن</option>
               <option value="lhfa">قد برای سن</option>
               <option value="hcfa">دور سر برای سن</option>
@@ -102,7 +104,7 @@
           </div>
           <div class="field">
             <label>بازه نمایش</label>
-            <select class="select" id="gRange" onchange="Growth.redraw()">
+            <select class="select" id="gRange" onchange="Growth.switchRange()">
               <option value="0-12">۰ تا ۱۲ ماه</option>
               <option value="0-24">۰ تا ۲۴ ماه</option>
               <option value="0-60" selected>۰ تا ۵ سال</option>
@@ -112,7 +114,9 @@
         <div class="chart-wrap">
           <canvas id="growthCanvas" aria-label="نمودار رشد"></canvas>
           <div class="outlier-warn" id="gOutlier" style="display:none"></div>
+          <div class="point-info" id="gPointInfo" style="display:none"></div>
         </div>
+        <p class="hint" style="margin:6px 2px 0">روی هر نقطهٔ نمودار بزنید تا جزئیاتش (سن، z-score و صدک) باز شود.</p>
         <div class="legend">
           <span><i style="background:#c7d2fe"></i>صدک ۹۷</span>
           <span><i style="background:#93c5fd"></i>صدک ۸۵</span>
@@ -413,6 +417,72 @@
       </div>
     </section>
 
+    <section id="view-sync" class="view">
+      <div class="card">
+        <div class="card-title"><span class="em">👨‍👩‍👧</span> همگام‌سازی با والدین</div>
+        <div class="card-sub">داده‌های کودک را با گوشی والد دیگر شریک کنید — بدون سرور و بدون حساب کاربری. داده‌ها فقط بین خودتان رد و بدل می‌شوند.</div>
+
+        <div class="sync-state" id="syncState">
+          <div class="ss-dot"></div>
+          <div><b id="syncStateTitle">آماده</b><small id="syncStateSub">یک روش را انتخاب کنید</small></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title"><span class="em">📤</span> ارسال داده (این گوشی = والد ۱)</div>
+        <button class="btn block" onclick="Sync.startShare()">ساخت کد اتصال</button>
+        <div id="syncShareBox" style="display:none" class="mt">
+          <div class="sync-code" id="syncCode">—</div>
+          <p class="hint" style="text-align:center;margin:6px 0 10px">این متن را کپی کنید و برای والد دیگر بفرستید (واتساپ، تلگرام، پیامک)</p>
+          <textarea class="input num sync-transfer" id="syncTransfer" rows="3" readonly></textarea>
+          <div class="grid-2 mt">
+            <button class="btn soft" onclick="Sync.copyCode()">📋 کپی و ارسال</button>
+            <button class="btn ghost" onclick="Sync.shareLink()">📤 اشتراک‌گذاری</button>
+          </div>
+        </div>
+        <div id="syncShareStatus" class="mt"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-title"><span class="em">📥</span> دریافت داده (این گوشی = والد ۲)</div>
+        <div class="field">
+          <label>کد اتصال والد اول</label>
+          <input class="input num" id="syncJoinCode" placeholder="۷ رقم" inputmode="numeric" maxlength="9" autocomplete="off">
+        </div>
+        <button class="btn block soft" onclick="Sync.joinWithCode()">اتصال و دریافت</button>
+        <div id="syncJoinStatus" class="mt"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-title"><span class="em">📄</span> روش بدون اینترنت</div>
+        <p class="hint">اگر هر دو گوشی اینترنت ندارند، «کد بسته» را از یک گوشی بگیرید و در گوشی دیگر بچسبانید. کل داده در همان متن فشرده شده است.</p>
+        <button class="btn block ghost" onclick="Sync.makeOfflineBundle()">📦 ساخت کد بسته</button>
+        <textarea class="input num" id="syncBundle" rows="3" placeholder="کد بسته اینجا…" style="margin-top:8px;font-size:11px"></textarea>
+        <div class="grid-2 mt">
+          <button class="btn soft" onclick="Sync.copyBundle()">📋 کپی</button>
+          <button class="btn" onclick="Sync.importBundle()">📥 اعمال در این گوشی</button>
+        </div>
+        <div id="syncBundleStatus" class="mt"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-title"><span class="em">⚙️</span> تنظیمات همگام</div>
+        <div class="kv"><span class="k">آخرین همگام‌سازی</span><span class="v" id="syncLast">—</span></div>
+        <div class="kv"><span class="k">شماره دستگاه</span><span class="v" id="syncDevice">—</span></div>
+        <div class="kv"><span class="k">حالت ادغام</span><span class="v" id="syncMode">هوشمند</span></div>
+        <div class="grid-2 mt">
+          <button class="btn soft" onclick="Sync.toggleAuto()" id="syncAutoBtn">ادغام خودکار: روشن</button>
+          <button class="btn danger" onclick="Sync.unlink()">قطع ارتباط</button>
+        </div>
+        <p class="hint" style="margin-top:10px">در حالت «ادغام هوشمند»، اندازه‌های تکراری یکی می‌شوند، اندازهٔ جدیدتر جای قدیمی‌تر را می‌گیرد و واکسن‌های علامت‌خورده هر دو طرف حفظ می‌شوند — هیچ داده‌ای پاک نمی‌شود.</p>
+      </div>
+
+      <div class="card">
+        <div class="card-title"><span class="em">🛡️</span> حریم خصوصی</div>
+        <p class="hint">کد اتصال فقط ۷ رقم است و ۲ دقیقه اعتبار دارد. داده از طریق WebRTC مستقیم بین دو گوشی می‌رود؛ هیچ سروری آن را نمی‌بیند. اگر همگام‌سازی انجام نشد، کد بسته را استفاده کنید.</p>
+      </div>
+    </section>
+
     <section id="view-doctor" class="view">
       <div class="card chat-card">
         <div class="chat-head">
@@ -451,6 +521,7 @@
     <button class="nav-btn" data-view="sleep" onclick="App.go('sleep')"><span class="ni">💤</span>خواب</button>
     <button class="nav-btn" data-view="feed" onclick="App.go('feed')"><span class="ni">🍼</span>شیر</button>
     <button class="nav-btn" data-view="doctor" onclick="App.go('doctor')"><span class="ni">💬</span>چت</button>
+    <button class="nav-btn" data-view="sync" onclick="App.go('sync')"><span class="ni">👨‍👩‍👧</span>والدین</button>
   </nav>
 </div>
 
@@ -615,6 +686,7 @@
       <button class="btn soft" onclick="App.closeModal('modal-profile');App.go('growth')">📈 نمودار رشد</button>
       <button class="btn soft" onclick="App.closeModal('modal-profile');App.go('vaccine')">💉 واکسن‌ها</button>
       <button class="btn ghost" onclick="App.closeModal('modal-profile');App.go('doctor')">💬 چت با دستیار</button>
+      <button class="btn soft" onclick="App.closeModal('modal-profile');App.go('sync')">👨‍👩‍👧 همگام‌سازی والدین</button>
       <button class="btn danger" onclick="App.resetData()">🗑️ پاک‌کردن داده‌ها</button>
     </div>
     <div class="hint" style="text-align:center;margin-top:12px">نی‌نی‌یار نسخه ۲ • همه چیز آفلاین و روی دستگاه شما</div>

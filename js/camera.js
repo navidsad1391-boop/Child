@@ -14,23 +14,66 @@
     return !!(global.navigator && navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
   }
 
+  let usedFacing = null;
+
   async function open(video, opts) {
     if (!supported()) throw new Error('دوربین پشتیبانی نمی‌شود');
     close();
     videoEl = video;
-    const constraints = {
-      audio: false,
-      video: {
-        facingMode: (opts && opts.facingMode) || 'environment',
-        width: { ideal: 640 },
-        height: { ideal: 480 },
-      },
-    };
-    stream = await navigator.mediaDevices.getUserMedia(constraints);
+    const want = (opts && opts.facingMode) || 'environment';
+
+    // تلاش ۱: دوربین پشتی با تنظیمات کامل
+    const tries = [
+      { audio: false, video: { facingMode: { ideal: want }, width: { ideal: 1280 }, height: { ideal: 720 } } },
+      { audio: false, video: { facingMode: want } },
+      { audio: false, video: true },   // هر دوربینی که موجود است
+    ];
+    let lastErr = null;
+    for (const c of tries) {
+      try {
+        stream = await navigator.mediaDevices.getUserMedia(c);
+        lastErr = null;
+        break;
+      } catch (e) {
+        lastErr = e;
+        // اگر کاربر اجازه نداد، تلاش بیشتر بی‌فایده است
+        if (e.name === 'NotAllowedError' || e.name === 'SecurityError') break;
+      }
+    }
+    if (!stream) throw lastErr || new Error('دوربینی پیدا نشد');
+
     video.srcObject = stream;
     video.setAttribute('playsinline', '');
-    await video.play().catch(() => {});
+    video.setAttribute('muted', '');
+    video.muted = true;
+    try { await video.play(); } catch (e) { /* iOS گاهی نیاز به تعامل دارد */ }
+
+    // تشخیص جهت دوربین
+    try {
+      const track = stream.getVideoTracks()[0];
+      const st = track.getSettings ? track.getSettings() : {};
+      usedFacing = st.facingMode || want;
+    } catch (e) { usedFacing = want; }
+
+    // آماده‌شدن فریم اول
+    await new Promise((res) => {
+      if (video.readyState >= 2) return res();
+      const onReady = () => { video.removeEventListener('loadeddata', onReady); res(); };
+      video.addEventListener('loadeddata', onReady);
+      setTimeout(res, 1500);
+    });
     return stream;
+  }
+
+  function facing() { return usedFacing; }
+
+  /* روشن‌بودن واقعی: track زنده و ابعاد ویدیو موجود */
+  function isLive() {
+    if (!stream) return false;
+    const t = stream.getVideoTracks()[0];
+    if (!t || t.readyState !== 'live') return false;
+    if (!videoEl) return false;
+    return videoEl.videoWidth > 0 && videoEl.videoHeight > 0;
   }
 
   function close() {
@@ -166,5 +209,5 @@
     return { key: 'veryhigh', label: 'زردی زیاد', tone: 'danger' };
   }
 
-  global.Camera = { supported, open, close, isOpen, grab, analyze, band, rgbToLab, ita };
+  global.Camera = { supported, open, close, isOpen, isLive, facing, grab, analyze, band, rgbToLab, ita };
 })(window);

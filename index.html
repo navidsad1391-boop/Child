@@ -36,6 +36,7 @@
     <button class="tab" data-view="jaundice" onclick="App.go('jaundice')">👁️ زردی</button>
     <button class="tab" data-view="cry" onclick="App.go('cry')">😭 گریه</button>
     <button class="tab" data-view="sleep" onclick="App.go('sleep')">💤 خواب</button>
+    <button class="tab" data-view="feed" onclick="App.go('feed')">🍼 شیر</button>
     <button class="tab" data-view="doctor" onclick="App.go('doctor')">💬 چت</button>
   </nav>
 
@@ -60,8 +61,16 @@
           <button onclick="App.go('vaccine')"><span class="qi" style="background:#ecfdf5">💉</span>واکسن‌ها</button>
           <button onclick="App.go('jaundice')"><span class="qi" style="background:#fffbeb">👁️</span>زردی</button>
           <button onclick="App.go('sleep')"><span class="qi" style="background:#f5f3ff">💤</span>خواب</button>
+          <button onclick="App.go('feed')"><span class="qi" style="background:#fdf2f8">🍼</span>شیر</button>
+          <button onclick="App.go('cry')"><span class="qi" style="background:#fef2f2">😭</span>گریه</button>
+          <button onclick="App.go('doctor')"><span class="qi" style="background:#f0f9ff">💬</span>چت</button>
+          <button onclick="App.openProfile()"><span class="qi" style="background:#f8fafc">👤</span>پروفایل</button>
         </div>
       </div>
+
+      <div class="card today-card" id="todayCard"></div>
+
+      <div class="card next-vax" id="nextVaxCard"></div>
 
       <div class="card">
         <div class="card-title"><span class="em">🔔</span> کارهای پیش‌رو
@@ -102,6 +111,7 @@
         </div>
         <div class="chart-wrap">
           <canvas id="growthCanvas" aria-label="نمودار رشد"></canvas>
+          <div class="outlier-warn" id="gOutlier" style="display:none"></div>
         </div>
         <div class="legend">
           <span><i style="background:#c7d2fe"></i>صدک ۹۷</span>
@@ -117,25 +127,26 @@
       <div class="card">
         <div class="card-title"><span class="em">➕</span> ثبت اندازه جدید</div>
         <div class="card-sub" id="gAgeHint">سن بر اساس تاریخ تولد محاسبه می‌شود.</div>
+        <div class="field">
+          <label>تاریخ اندازه‌گیری</label>
+          <input type="text" class="input num" id="mDate" placeholder="۱۴۰۴/۰۱/۰۱" inputmode="numeric" autocomplete="off">
+        </div>
         <div class="grid-2">
           <div class="field">
-            <label>تاریخ اندازه‌گیری</label>
-            <input type="text" class="input num" id="mDate" placeholder="۱۴۰۴/۰۱/۰۱" inputmode="numeric" autocomplete="off">
-          </div>
-          <div class="field">
-            <label>وزن (کیلوگرم)</label>
+            <label>وزن <span class="unit">کیلوگرم</span></label>
             <input type="text" class="input num" id="mWeight" placeholder="۳.۵۰" inputmode="decimal" autocomplete="off">
           </div>
           <div class="field">
-            <label>قد (سانتی‌متر)</label>
+            <label>قد <span class="unit">سانتی‌متر</span></label>
             <input type="text" class="input num" id="mHeight" placeholder="۵۰.۰" inputmode="decimal" autocomplete="off">
           </div>
-          <div class="field">
-            <label>دور سر (سانتی‌متر)</label>
-            <input type="text" class="input num" id="mHead" placeholder="۳۵.۰" inputmode="decimal" autocomplete="off">
-          </div>
         </div>
-        <button class="btn block" onclick="Growth.add()">ثبت</button>
+        <div class="field">
+          <label>دور سر <span class="unit">سانتی‌متر</span></label>
+          <input type="text" class="input num" id="mHead" placeholder="۳۵.۰" inputmode="decimal" autocomplete="off">
+        </div>
+        <button class="btn block" onclick="Growth.add()">ثبت اندازه</button>
+        <div class="hint" style="margin-top:8px">هر کدام را دارید وارد کنید؛ بقیه می‌توانند خالی بمانند. «۸ کیلو»، «۹۰۰ گرم» و «0.75 متر» هم پذیرفته می‌شود.</div>
         <div class="hint">برای نوزاد نارس، سن تصحیح‌شده به‌صورت خودکار در محاسبه زد-اسکور اعمال نمی‌شود؛ با پزشک مشورت کنید.</div>
       </div>
 
@@ -153,9 +164,16 @@
         <div class="card-title"><span class="em">🗂️</span> تاریخچه اندازه‌ها</div>
         <ul class="measure-log" id="measureList"></ul>
       </div>
+          <div class="card">
+        <div class="row between" style="margin-bottom:8px">
+          <h2 class="h2">📸 دفتر رشد</h2>
+          <button class="btn tiny soft" onclick="Diary.add()">افزودن</button>
+        </div>
+        <div id="diaryList" class="diary-list"></div>
+      </div>
+
     </section>
 
-    <!-- ================= VACCINES ================= -->
     <section id="view-vaccine" class="view">
       <div class="card">
         <div class="card-title"><span class="em">💉</span> برنامه کشوری واکسیناسیون</div>
@@ -182,10 +200,11 @@
       <div class="card jtab" id="jPane-camera">
         <div class="card-title"><span class="em">📷</span> سنجش زردی با دوربین</div>
         <div class="card-sub">دوربین را روی پیشانی یا سینهٔ نوزاد بگیرید؛ کادر وسط را روی پوست نگه دارید. نور طبیعی و یکنواخت، بدون فلاش.</div>
-        <div class="cam-wrap">
-          <video id="jaunVideo" playsinline muted></video>
+        <div class="cam-wrap cam-off" id="camWrap">
+          <video id="jaunVideo" playsinline muted autoplay></video>
           <div class="cam-roi" id="camRoi"></div>
           <div class="cam-badge" id="camBadge">دوربین خاموش</div>
+          <button class="cam-flip" id="camFlip" onclick="Jaundice.flipCamera()" title="چرخش دوربین">🔄</button>
         </div>
         <div class="cam-swatch" id="camSwatch"></div>
         <div class="grid-2 mt">
@@ -193,6 +212,7 @@
           <button class="btn soft" id="camScanBtn" onclick="Jaundice.scanOnce()" disabled>اندازه‌گیری</button>
         </div>
         <button class="btn block ghost mt" onclick="Jaundice.calibrate()">🎯 کالیبراسیون با کاغذ سفید</button>
+        <div id="camHelp" class="hint" style="display:none"></div>
         <div id="jaunCamResult"></div>
         <div class="hint">این سنجش <b>نسبی</b> است و به نور محیط حساس. برای تشخیص قطعی، بیلی‌روبین سرم لازم است.</div>
       </div>
@@ -364,6 +384,35 @@
     </section>
 
     <!-- ================= ASSISTANT (chat) ================= -->
+    <section id="view-feed" class="view">
+      <div class="card">
+        <div class="row between" style="margin-bottom:10px">
+          <h2 class="h2">🍼 تغذیه و شیر</h2>
+          <span class="pill" id="feedToday">۰ امروز</span>
+        </div>
+        <div class="feed-stats" id="feedStats"></div>
+        <div class="grid-2 mt">
+          <button class="btn" onclick="Feed.add('breast')">🤱 شیر مادر</button>
+          <button class="btn soft" onclick="Feed.add('bottle')">🍼 شیشه شیر</button>
+        </div>
+        <div class="grid-2 mt">
+          <button class="btn soft" onclick="Feed.add('solid')">🥄 غذای کمکی</button>
+          <button class="btn soft" onclick="Feed.add('water')">💧 آب</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2 class="h2">آخرین وعده‌ها</h2>
+        <div id="feedLog" class="feed-log"></div>
+      </div>
+
+      <div class="card">
+        <h2 class="h2">راهنمای سنی</h2>
+        <div id="feedGuide" class="feed-guide"></div>
+        <p class="hint" style="margin-top:10px">این راهنما عمومی است؛ برنامهٔ شیردهی نوزاد شما را با پزشک یا مشاور شیردهی هماهنگ کنید.</p>
+      </div>
+    </section>
+
     <section id="view-doctor" class="view">
       <div class="card chat-card">
         <div class="chat-head">
@@ -400,8 +449,8 @@
     <button class="nav-btn" data-view="growth" onclick="App.go('growth')"><span class="ni">📈</span>رشد</button>
     <button class="nav-btn" data-view="vaccine" onclick="App.go('vaccine')"><span class="ni">💉</span>واکسن</button>
     <button class="nav-btn" data-view="sleep" onclick="App.go('sleep')"><span class="ni">💤</span>خواب</button>
+    <button class="nav-btn" data-view="feed" onclick="App.go('feed')"><span class="ni">🍼</span>شیر</button>
     <button class="nav-btn" data-view="doctor" onclick="App.go('doctor')"><span class="ni">💬</span>چت</button>
-    <button class="nav-btn" data-view="profile" onclick="App.openProfile()"><span class="ni">👤</span>پروفایل</button>
   </nav>
 </div>
 

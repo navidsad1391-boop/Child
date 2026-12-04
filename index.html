@@ -111,11 +111,17 @@
             </select>
           </div>
         </div>
-        <div class="chart-wrap">
+        <div class="chart-tools">
+          <button class="ct-btn" onclick="Growth.toggleFullscreen()" id="gFsBtn">⛶ بزرگ‌تر</button>
+          <button class="ct-btn" onclick="Growth.exportImage()">🖼️ ذخیره تصویر</button>
+          <button class="ct-btn" onclick="Growth.toggleTable()" id="gTblBtn">📋 جدول</button>
+        </div>
+        <div class="chart-wrap" id="chartWrap">
           <canvas id="growthCanvas" aria-label="نمودار رشد"></canvas>
           <div class="outlier-warn" id="gOutlier" style="display:none"></div>
           <div class="point-info" id="gPointInfo" style="display:none"></div>
         </div>
+        <div id="growthTable" style="display:none" class="mt"></div>
         <p class="hint" style="margin:6px 2px 0">روی هر نقطهٔ نمودار بزنید تا جزئیاتش (سن، z-score و صدک) باز شود.</p>
         <div class="legend">
           <span><i style="background:#c7d2fe"></i>صدک ۹۷</span>
@@ -162,6 +168,13 @@
           <div class="zcell"><div class="k">قد برای سن</div><div class="val">—</div><div class="note">—</div></div>
         </div>
         <div id="zNote" class="hint" style="margin-top:12px;line-height:1.9"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-title"><span class="em">📊</span> سرعت رشد</div>
+        <div class="card-sub">مقایسهٔ سرعت رشد کودک با محدودهٔ طبیعی — مهم‌تر از یک عدد تنها</div>
+        <div id="velocityCards" class="zcard"></div>
+        <div id="velocityNote" class="hint" style="margin-top:10px;line-height:1.9"></div>
       </div>
 
       <div class="card">

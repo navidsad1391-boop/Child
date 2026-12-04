@@ -812,3 +812,32 @@ body.dark .sync-bad { background: #2a0f0f; border-color: #7f1d1d; color: #fca5a5
   word-break: break-all; line-height: 1.5; background: #f8fafc;
 }
 body.dark .sync-transfer { background: #101a2e; }
+
+/* ---------- ابزارهای نمودار ---------- */
+.chart-tools { display: flex; gap: 6px; margin-bottom: 8px; }
+.ct-btn {
+  flex: 1; font-size: 10px; font-weight: 600; padding: 7px 4px; border-radius: 9px;
+  background: #f1f5f9; color: var(--text-2); border: 1px solid #e6edf7;
+}
+.ct-btn:active { transform: scale(.97); }
+body.dark .ct-btn { background: #17233a; border-color: #1e2a44; color: var(--text-2); }
+
+/* تمام‌صفحه */
+.chart-wrap.fs {
+  position: fixed; inset: 0; z-index: 900; background: #fff; padding: 14px 10px 10px;
+  display: flex; flex-direction: column; justify-content: center;
+}
+body.dark .chart-wrap.fs { background: #0b1220; }
+.chart-wrap.fs canvas { width: 100% !important; height: auto !important; max-height: 72vh; }
+body.chart-lock { overflow: hidden; }
+
+/* جدول داده‌ها */
+.gtable { width: 100%; border-collapse: collapse; font-size: 10px; }
+.gtable th {
+  text-align: right; padding: 6px 5px; background: #f1f5f9; color: var(--text-3);
+  font-weight: 700; font-size: 9px;
+}
+body.dark .gtable th { background: #17233a; }
+.gtable td { padding: 6px 5px; border-bottom: 1px solid #f1f5f9; color: var(--text); }
+body.dark .gtable td { border-bottom-color: #1a2740; }
+.gtable tbody tr:last-child td { border-bottom: none; }

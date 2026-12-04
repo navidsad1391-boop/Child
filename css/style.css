@@ -822,14 +822,51 @@ body.dark .sync-transfer { background: #101a2e; }
 .ct-btn:active { transform: scale(.97); }
 body.dark .ct-btn { background: #17233a; border-color: #1e2a44; color: var(--text-2); }
 
-/* تمام‌صفحه */
+/* ---------- تمام‌صفحه با نوار ابزار ---------- */
+.fs-bar { display: none; }
+
 .chart-wrap.fs {
-  position: fixed; inset: 0; z-index: 900; background: #fff; padding: 14px 10px 10px;
-  display: flex; flex-direction: column; justify-content: center;
+  position: fixed; inset: 0; z-index: 900; background: #fff;
+  padding: 0; display: flex; flex-direction: column;
+  padding-top: env(safe-area-inset-top, 0);
 }
 body.dark .chart-wrap.fs { background: #0b1220; }
-.chart-wrap.fs canvas { width: 100% !important; height: auto !important; max-height: 72vh; }
+
+.chart-wrap.fs .fs-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 10px 12px; border-bottom: 1px solid #eef2f9; flex: none;
+}
+body.dark .chart-wrap.fs .fs-bar { border-bottom-color: #1e2a44; }
+.fs-title { font-size: 13px; font-weight: 800; color: var(--text); }
+.fs-actions { display: flex; align-items: center; gap: 5px; }
+.fs-btn {
+  width: 32px; height: 32px; border-radius: 9px; background: #f1f5f9; color: var(--text);
+  font-size: 15px; font-weight: 700; display: grid; place-items: center; flex: none;
+}
+body.dark .fs-btn { background: #17233a; }
+.fs-btn:active { transform: scale(.94); }
+.fs-close {
+  height: 32px; padding: 0 12px; border-radius: 9px; background: #0f172a; color: #fff;
+  font-size: 11px; font-weight: 700; flex: none;
+}
+body.dark .fs-close { background: #e2e8f0; color: #0b1220; }
+
+.chart-wrap.fs canvas {
+  flex: 1 1 auto; width: 100% !important; height: auto !important;
+  align-self: stretch; object-fit: contain; padding: 8px 4px;
+}
+.chart-wrap.fs .fs-tip {
+  display: block; text-align: center; font-size: 9.5px; color: var(--text-3);
+  padding: 0 10px 8px; flex: none;
+}
+.fs-tip { display: none; }
+.chart-wrap.fs .outlier-warn,
+.chart-wrap.fs .point-info { margin: 0 12px 10px; flex: none; }
+.chart-wrap.fs .point-info { max-height: 34vh; overflow-y: auto; }
 body.chart-lock { overflow: hidden; }
+
+/* حالت عادی */
+.chart-wrap canvas { display: block; width: 100%; }
 
 /* جدول داده‌ها */
 .gtable { width: 100%; border-collapse: collapse; font-size: 10px; }
@@ -841,3 +878,24 @@ body.dark .gtable th { background: #17233a; }
 .gtable td { padding: 6px 5px; border-bottom: 1px solid #f1f5f9; color: var(--text); }
 body.dark .gtable td { border-bottom-color: #1a2740; }
 .gtable tbody tr:last-child td { border-bottom: none; }
+
+/* ---------- خلاصهٔ وضعیت رشد ---------- */
+.growth-status { margin-bottom: 10px; }
+.gs-card {
+  display: flex; align-items: flex-start; gap: 10px; padding: 11px 13px;
+  border-radius: 13px; border: 1px solid;
+}
+.gs-ic { font-size: 20px; flex: none; line-height: 1.2; }
+.gs-body { flex: 1; min-width: 0; }
+.gs-body b { display: block; font-size: 12px; font-weight: 800; margin-bottom: 2px; }
+.gs-body small { display: block; font-size: 9.5px; line-height: 1.7; opacity: .85; }
+.gs-extra { margin-top: 3px !important; font-weight: 700; opacity: 1 !important; }
+
+.gs-ok { background: #f0fdf4; border-color: #bbf7d0; color: #15803d; }
+.gs-warn { background: #fffbeb; border-color: #fde68a; color: #92400e; }
+.gs-bad { background: #fef2f2; border-color: #fecaca; color: #b91c1c; }
+.gs-info { background: #eff6ff; border-color: #bfdbfe; color: #1d4ed8; }
+body.dark .gs-ok { background: #08240f; border-color: #14532d; color: #86efac; }
+body.dark .gs-warn { background: #2a2108; border-color: #78550f; color: #fcd34d; }
+body.dark .gs-bad { background: #2a0f0f; border-color: #7f1d1d; color: #fca5a5; }
+body.dark .gs-info { background: #0d1c33; border-color: #1e3a63; color: #93c5fd; }

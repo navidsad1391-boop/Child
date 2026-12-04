@@ -111,13 +111,25 @@
             </select>
           </div>
         </div>
+        <div class="growth-status" id="growthStatus"></div>
+
         <div class="chart-tools">
           <button class="ct-btn" onclick="Growth.toggleFullscreen()" id="gFsBtn">⛶ بزرگ‌تر</button>
-          <button class="ct-btn" onclick="Growth.exportImage()">🖼️ ذخیره تصویر</button>
+          <button class="ct-btn" onclick="Growth.exportImage()">🖼️ تصویر</button>
           <button class="ct-btn" onclick="Growth.toggleTable()" id="gTblBtn">📋 جدول</button>
         </div>
         <div class="chart-wrap" id="chartWrap">
+          <div class="fs-bar" id="fsBar">
+            <div class="fs-title" id="fsTitle">نمودار رشد</div>
+            <div class="fs-actions">
+              <button class="fs-btn" id="fsZoomOut" aria-label="کوچک‌نمایی">−</button>
+              <button class="fs-btn" id="fsReset" aria-label="بازنشانی">⟲</button>
+              <button class="fs-btn" id="fsZoomIn" aria-label="بزرگ‌نمایی">+</button>
+              <button class="fs-close" id="fsCloseBtn" type="button">✕ بستن</button>
+            </div>
+          </div>
           <canvas id="growthCanvas" aria-label="نمودار رشد"></canvas>
+          <div class="fs-tip" id="fsTip">دو انگشت برای زوم • بکشید تا جابه‌جا شود</div>
           <div class="outlier-warn" id="gOutlier" style="display:none"></div>
           <div class="point-info" id="gPointInfo" style="display:none"></div>
         </div>

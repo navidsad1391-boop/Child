@@ -175,7 +175,7 @@
 
   function onEnter(view) {
     if (view === 'home') renderHome();
-    if (view === 'growth') { Growth.initDates(); Growth.redraw(); Growth.renderList(); Growth.renderZ(); Growth.renderVelocity(); }
+    if (view === 'growth') { Growth.initDates(); Growth.redraw(); Growth.renderList(); Growth.renderZ(); Growth.renderVelocity(); Growth.renderStatus(); }
     if (view === 'vaccine') Vaccines.render();
     if (view === 'jaundice') { Jaundice.renderZone(); Jaundice.setTab(currentJTab || 'camera', true); }
     if (view === 'cry') { Cry.setTab(currentCTab || 'mic'); }
@@ -630,6 +630,7 @@
       }
       autoRange();
       bindTap();
+      bindFsDismiss();
       const c = state.child;
       $('gAgeHint').textContent = c.birth
         ? 'سن کودک: ' + ageLabel() + ' — محاسبه خودکار از تاریخ تولد'
@@ -676,13 +677,13 @@
       save();
       ['mWeight', 'mHeight', 'mHead'].forEach(id => $(id).value = '');
       toast('ثبت شد');
-      redraw(); renderList(); renderZ(); renderVelocity(); renderHome();
+      redraw(); renderList(); renderZ(); renderVelocity(); renderStatus(); renderHome();
     }
 
     function remove(i) {
       state.measures.splice(i, 1);
       save();
-      redraw(); renderList(); renderZ(); renderVelocity(); renderHome();
+      redraw(); renderList(); renderZ(); renderVelocity(); renderStatus(); renderHome();
     }
 
     function ranges() {
@@ -707,21 +708,61 @@
       canvas = $('growthCanvas');
       if (!canvas) return;
       const dpr = global.devicePixelRatio || 1;
-      const rect = canvas.getBoundingClientRect();
-      const W = Math.max(280, Math.round(rect.width || 320));
-      const H = 280;
+      const wrap = $('chartWrap');
+      const isFs = !!(wrap && wrap.classList.contains('fs'));
+
+      let W, H;
+      if (isFs) {
+        // تمام‌صفحه: کل فضای موجود را پر کن
+        const vw = global.innerWidth || 360;
+        const vh = global.innerHeight || 640;
+        W = Math.max(280, Math.round(vw - 20));
+        H = Math.max(380, Math.round(vh - 190));   // منهای نوار بالا و راهنما
+      } else {
+        const rect = canvas.getBoundingClientRect();
+        W = Math.max(280, Math.round(rect.width || 320));
+        H = 300;
+      }
       canvas.width = Math.round(W * dpr);
       canvas.height = Math.round(H * dpr);
-      canvas.style.height = H + 'px';
+      canvas.style.width = isFs ? '100%' : '';
+      canvas.style.height = isFs ? 'auto' : H + 'px';
+      canvas.style.aspectRatio = isFs ? (W + ' / ' + H) : '';
       ctx = canvas.getContext('2d');
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, W, H);
 
       const ind = $('gIndicator').value;
       const rng = ranges();
-      const mA = rng[0], mB = rng[1];
+      let mA = rng[0], mB = rng[1];
+
+      /* پنجرهٔ زوم: نزدیک‌ترین اندازه‌ها را قاب می‌گیرد */
+      if (fsMode && zoomLevel > 1.01) {
+        const ages = [];
+        state.measures.forEach(function (m) {
+          const a = ageMonthsOn(Jalali.toDate(m.date));
+          const v = ind === 'wfa' ? m.weight : ind === 'lhfa' ? m.height : m.head;
+          if (a != null && v != null && a >= rng[0] && a <= rng[1]) ages.push(a);
+        });
+        const full = rng[1] - rng[0];
+        const span = full / zoomLevel;
+        let center;
+        if (ages.length) {
+          center = (Math.min.apply(null, ages) + Math.max.apply(null, ages)) / 2;
+        } else {
+          center = (rng[0] + rng[1]) / 2;
+        }
+        if (panCenter != null) center = panCenter;
+        mA = Math.max(rng[0], center - span / 2);
+        mB = Math.min(rng[1], center + span / 2);
+        if (mB - mA < span) {
+          if (mA <= rng[0]) mB = Math.min(rng[1], rng[0] + span);
+          else if (mB >= rng[1]) mA = Math.max(rng[0], rng[1] - span);
+        }
+      }
+
       const sex = state.child.sex || 'male';
-      const pad = { l: 40, r: 16, t: 14, b: 28 };
+      const pad = { l: 46, r: 20, t: 16, b: 32 };
       const iw = W - pad.l - pad.r;
       const ih = H - pad.t - pad.b;
 
@@ -815,24 +856,50 @@
         ctx.fillText(fa(lbl), 4, y + 3);
       }
 
-      const xTicks = (mB <= 12) ? [0, 3, 6, 9, 12]
-        : (mB <= 24 ? [0, 6, 12, 18, 24]
-          : [0, 12, 24, 36, 48, 60]);
+      /* خط‌های عمودی: با زوم، گام ریزتر می‌شود */
+      const spanM = mB - mA;
+      const tickStep = spanM <= 3 ? 0.5 : spanM <= 6 ? 1 : spanM <= 12 ? 3 : spanM <= 24 ? 6 : 12;
       ctx.textAlign = 'center';
-      xTicks.forEach(function (t) {
-        if (t > mB) return;
+      const firstTick = Math.ceil(mA / tickStep) * tickStep;
+      for (let t = firstTick; t <= mB + 1e-9; t += tickStep) {
         const x = Math.round(X(t)) + 0.5;
         ctx.beginPath(); ctx.moveTo(x, pad.t); ctx.lineTo(x, pad.t + ih); ctx.stroke();
         ctx.fillStyle = '#94a3b8';
-        ctx.fillText(fa(t), x, H - 9);
-      });
+        const lbl = Number.isInteger(t) ? String(t) : t.toFixed(1);
+        ctx.fillText(fa(lbl), x, H - 9);
+      }
       ctx.fillStyle = '#94a3b8';
       ctx.textAlign = 'right';
       ctx.fillText('ماه', W - pad.r, H - 9);
       ctx.textAlign = 'left';
       ctx.fillText(ind === 'wfa' ? 'kg' : 'cm', 4, pad.t - 3);
 
-      /* ================= ۴) کشیدن منحنی‌های صدک ================= */
+      /* ================= ۴) ناحیهٔ طبیعی + منحنی‌های صدک ================= */
+      // ناحیهٔ بین P3 و P97 با گرادیان ملایم (حس عمق)
+      if (curves[3] && curves[97] && curves[3].length && curves[97].length) {
+        let g = 'rgba(219,234,254,.42)';
+        try {
+          if (ctx.createLinearGradient) {
+            const grd = ctx.createLinearGradient(0, pad.t, 0, pad.t + ih);
+            grd.addColorStop(0, 'rgba(219,234,254,.55)');
+            grd.addColorStop(1, 'rgba(239,246,255,.18)');
+            g = grd;
+          }
+        } catch (e) { /* fallback به رنگ ساده */ }
+        ctx.beginPath();
+        curves[3].forEach(function (pt, i) {
+          const x = X(pt[0]), y = Y(pt[1]);
+          if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        });
+        for (let i = curves[97].length - 1; i >= 0; i--) {
+          const pt = curves[97][i];
+          ctx.lineTo(X(pt[0]), Y(pt[1]));
+        }
+        ctx.closePath();
+        ctx.fillStyle = g;
+        ctx.fill();
+      }
+
       P.forEach(function (p) {
         const c = curves[p];
         if (!c || !c.length) return;
@@ -841,10 +908,24 @@
           const x = X(pt[0]), y = Y(pt[1]);
           if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
         });
+        ctx.lineWidth = p === 50 ? 3 : 1.5;
+        ctx.lineJoin = 'round';
+        ctx.lineCap = 'round';
+        if (p === 50) {
+          // سایهٔ ملایم زیر خط میانه
+          ctx.strokeStyle = COLORS[p];
+          ctx.globalAlpha = 0.18;
+          ctx.lineWidth = 7;
+          ctx.stroke();
+          ctx.globalAlpha = 1;
+          ctx.lineWidth = 3;
+        }
         ctx.strokeStyle = COLORS[p];
-        ctx.lineWidth = p === 50 ? 2.8 : 1.4;
-        ctx.globalAlpha = p === 50 ? 1 : 0.92;
+        if (p === 3) ctx.setLineDash([5, 3]);
+        if (p === 97) ctx.setLineDash([5, 3]);
+        ctx.globalAlpha = p === 50 ? 1 : 0.95;
         ctx.stroke();
+        ctx.setLineDash([]);
         ctx.globalAlpha = 1;
       });
 
@@ -872,20 +953,36 @@
           const x = X(p.m);
           if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
         });
+        // هالهٔ سفید پهن برای خوانایی روی منحنی‌ها
+        ctx.globalCompositeOperation = 'destination-over';
+        ctx.strokeStyle = 'rgba(255,255,255,.95)';
+        ctx.lineWidth = 7;
+        ctx.stroke();
+        ctx.globalCompositeOperation = 'source-over';
+        // خط اصلی
         ctx.strokeStyle = '#0f172a';
-        ctx.lineWidth = 2.4;
+        ctx.lineWidth = 2.8;
         ctx.lineJoin = 'round';
         ctx.lineCap = 'round';
         ctx.stroke();
-        // halo روشن زیر خط برای خوانایی روی منحنی‌ها
-        ctx.globalCompositeOperation = 'destination-over';
-        ctx.strokeStyle = 'rgba(255,255,255,.9)';
-        ctx.lineWidth = 5;
-        ctx.stroke();
-        ctx.globalCompositeOperation = 'source-over';
       }
 
-      /* ================= ۶) نقاط ================= */
+      /* ================= ۶) خط راهنمای نقطهٔ انتخاب‌شده ================= */
+      if (selected >= 0 && hit[selected]) {
+        const gx = hit[selected].x;
+        ctx.save();
+        ctx.setLineDash([4, 4]);
+        ctx.strokeStyle = 'rgba(37,99,235,.45)';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(gx, pad.t);
+        ctx.lineTo(gx, pad.t + ih);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+      }
+
+      /* ================= ۷) نقاط ================= */
       hit = [];
       inRange.forEach(function (p) {
         const x = X(p.m);
@@ -924,7 +1021,41 @@
         hit.push({ x: x, y: y, pt: p });
       });
 
-      /* ================= ۷) بدون داده ================= */
+      /* ================= پیش‌بینی ۳ ماه آینده ================= */
+      if (inRange.length >= 2) {
+        const last2 = inRange.slice(-2);
+        const dm = last2[1].m - last2[0].m;
+        if (dm > 0.15) {
+          const slope = (last2[1].v - last2[0].v) / dm;   // مقدار در ماه
+          const lastP = last2[1];
+          const horizon = Math.min(3, mB - lastP.m);
+          if (horizon > 0.3) {
+            const vEnd = lastP.v + slope * horizon;
+            const x0 = X(lastP.m), y0 = Math.max(pad.t + 1, Math.min(pad.t + ih - 1, Y(lastP.v)));
+            const x1 = X(lastP.m + horizon);
+            const y1 = Y(vEnd);
+            if (y1 > pad.t - 20 && y1 < pad.t + ih + 20) {
+              ctx.save();
+              ctx.setLineDash([6, 5]);
+              ctx.strokeStyle = 'rgba(37,99,235,.55)';
+              ctx.lineWidth = 2;
+              ctx.beginPath();
+              ctx.moveTo(x0, y0);
+              ctx.lineTo(x1, Math.max(pad.t + 1, Math.min(pad.t + ih - 1, y1)));
+              ctx.stroke();
+              ctx.setLineDash([]);
+              // برچسب «پیش‌بینی»
+              ctx.fillStyle = 'rgba(37,99,235,.85)';
+              ctx.font = '700 8.5px Vazirmatn, sans-serif';
+              ctx.textAlign = 'center';
+              ctx.fillText('پیش‌بینی', x1, Math.max(pad.t + 9, Math.min(pad.t + ih - 2, y1)) - 6);
+              ctx.restore();
+            }
+          }
+        }
+      }
+
+      /* ================= ۸) بدون داده ================= */
       if (!inRange.length) {
         const label = ind === 'wfa' ? 'وزن' : ind === 'lhfa' ? 'قد' : 'دور سر';
         ctx.fillStyle = '#94a3b8';
@@ -935,7 +1066,7 @@
           : 'هنوز اندازه‌ای ثبت نشده — فرم پایین را پر کنید', W / 2, pad.t + ih / 2);
       }
 
-      /* ================= ۸) هشدار بیرون‌بودن ================= */
+      /* ================= ۹) هشدار بیرون‌بودن ================= */
       const warn = $('gOutlier');
       if (warn) {
         const out = inRange.filter(function (p) {
@@ -1023,10 +1154,19 @@
       redraw();
     }
 
+    /* اجرای fn بعد از چیدمان نهایی (با fallback برای مرورگرهای قدیمی) */
+    function afterLayout(fn) {
+      if (global.requestAnimationFrame) {
+        requestAnimationFrame(function () { requestAnimationFrame(fn); });
+      } else {
+        setTimeout(fn, 80);
+      }
+    }
+
     /* انیمیشن کوتاه هنگام تعویض شاخص/بازه — نمودار «پویا» حس شود */
     let animFrame = null;
     function animate(fn) {
-      if (animFrame) cancelAnimationFrame(animFrame);
+      if (animFrame && global.cancelAnimationFrame) cancelAnimationFrame(animFrame);
       const t0 = (global.performance && performance.now) ? performance.now() : Date.now();
       const dur = 260;
       const ease = function (t) { return 1 - Math.pow(1 - t, 3); };
@@ -1039,7 +1179,7 @@
         else { if (cv) cv.style.opacity = '1'; animFrame = null; }
       };
       fn();
-      requestAnimationFrame(step);
+      (global.requestAnimationFrame || function (c) { setTimeout(c, 16); })(step);
     }
 
     function switchIndicator() { selected = -1; animate(redraw); renderPointInfo(); }
@@ -1050,7 +1190,57 @@
       if (!c || c.dataset.tapBound) return;
       c.dataset.tapBound = '1';
       c.addEventListener('click', pick);
-      c.addEventListener('touchend', function (e) { e.preventDefault(); pick(e); }, { passive: false });
+      c.addEventListener('touchend', function (e) {
+        if (pinching) { e.preventDefault(); return; }
+        e.preventDefault();
+        pick(e);
+      }, { passive: false });
+
+      /* دو-انگشتی زوم در تمام‌صفحه */
+      let pinchStart = null;
+      c.addEventListener('touchstart', function (e) {
+        if (e.touches.length === 2) {
+          const [a, b] = e.touches;
+          pinchStart = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+          pinching = true;
+        }
+      }, { passive: true });
+      c.addEventListener('touchmove', function (e) {
+        if (e.touches.length === 2 && pinchStart) {
+          e.preventDefault();
+          const [a, b] = e.touches;
+          const d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+          const ratio = d / pinchStart;
+          if (!fsMode) return;
+          if (ratio > 1.25) { zoomLevel = Math.min(8, zoomLevel * 1.25); pinchStart = d; redraw(); }
+          else if (ratio < 0.8) { zoomLevel = Math.max(1, zoomLevel / 1.25); pinchStart = d; redraw(); }
+        }
+      }, { passive: false });
+      c.addEventListener('touchend', function (e) {
+        if (e.touches.length < 2) {
+          pinchStart = null;
+          setTimeout(function () { pinching = false; }, 60);
+        }
+      });
+    }
+
+    let pinching = false;
+
+    /* اتصال دکمه‌های نوار تمام‌صفحه با addEventListener (مطمئن‌تر از onclick) */
+    function bindFsDismiss() {
+      const close = $('fsCloseBtn');
+      if (close && !close.dataset.bound) {
+        close.dataset.bound = '1';
+        close.addEventListener('click', function (e) {
+          e.preventDefault();
+          e.stopPropagation();
+          toggleFullscreen();
+        });
+      }
+      const zv = $('fsZoomIn'), zo = $('fsZoomOut'), zr = $('fsReset');
+      if (zv && !zv.dataset.bound) { zv.dataset.bound = '1'; zv.addEventListener('click', function () { zoom(1); }); }
+      if (zo && !zo.dataset.bound) { zo.dataset.bound = '1'; zo.addEventListener('click', function () { zoom(-1); }); }
+      if (zr && !zr.dataset.bound) { zr.dataset.bound = '1'; zr.addEventListener('click', function () { zoom(0); }); }
     }
 
     function renderList() {
@@ -1135,17 +1325,40 @@
       }
     }
 
-    /* نمودار تمام‌صفحه */
+    /* ---------- تمام‌صفحه با زوم ---------- */
     let fsMode = false;
+    let zoomLevel = 1;          // ۱ = کل بازه، بیشتر = زوم روی داده‌ها
+    let panCenter = null;       // مرکز پنجرهٔ زوم (ماه)
+
     function toggleFullscreen() {
       fsMode = !fsMode;
       const wrap = $('chartWrap');
       const btn = $('gFsBtn');
+      const ttl = $('fsTitle');
       if (wrap) wrap.classList.toggle('fs', fsMode);
       if (btn) btn.textContent = fsMode ? '✕ بستن' : '⛶ بزرگ‌تر';
       document.body.classList.toggle('chart-lock', fsMode);
-      setTimeout(redraw, 60);
-      if (fsMode) toast('برای بستن دوباره بزنید');
+      if (ttl) ttl.textContent = 'نمودار ' + (state.child.name || 'رشد');
+      if (fsMode) {
+        // دسکتاپ: Esc برای بستن
+        global.addEventListener('keydown', fsKey);
+      } else {
+        global.removeEventListener('keydown', fsKey);
+      }
+      // اندازه‌گیری دوباره بعد از چیدمان
+      afterLayout(redraw);
+    }
+    function fsKey(e) { if (e.key === 'Escape' && fsMode) toggleFullscreen(); }
+
+    function zoom(dir) {
+      if (!fsMode) return;
+      if (dir === 0) { zoomLevel = 1; panCenter = null; }
+      else zoomLevel = Math.max(1, Math.min(8, zoomLevel * (dir > 0 ? 1.6 : 1 / 1.6)));
+      redraw();
+      const tip = $('fsTip');
+      if (tip) tip.textContent = zoomLevel <= 1.01
+        ? 'دو انگشت برای زوم • بکشید تا جابه‌جا شود'
+        : 'زوم ' + fa(zoomLevel.toFixed(1)) + '× — دو انگشت یا دکمه‌ها';
     }
 
     /* ذخیرهٔ نمودار به‌صورت تصویر */
@@ -1202,6 +1415,71 @@
       el.innerHTML = '<table class="gtable"><thead><tr>' +
         '<th>تاریخ</th><th>سن (ماه)</th><th>مقدار</th><th>z</th><th>صدک</th><th>وضعیت</th>' +
         '</tr></thead><tbody>' + (rows || '<tr><td colspan="6">داده‌ای نیست</td></tr>') + '</tbody></table>';
+    }
+
+    /* ---------- خلاصهٔ وضعیت رشد: یک نگاه، همه‌چیز ---------- */
+    function renderStatus() {
+      const el = $('growthStatus');
+      if (!el) return;
+      const c = state.child;
+      if (!c.birth) {
+        el.innerHTML = '<div class="gs-card gs-info"><span class="gs-ic">👶</span>' +
+          '<div><b>تاریخ تولد را ثبت کنید</b><small>برای محاسبهٔ z-score و صدک لازم است</small></div></div>';
+        return;
+      }
+      const last = state.measures[state.measures.length - 1];
+      if (!last) {
+        el.innerHTML = '<div class="gs-card gs-info"><span class="gs-ic">📏</span>' +
+          '<div><b>اولین اندازه را ثبت کنید</b><small>وزن یا قد یا دور سر — هر کدام که دارید</small></div></div>';
+        return;
+      }
+      const age = ageMonthsOn(Jalali.toDate(last.date));
+      if (age == null) { el.innerHTML = ''; return; }
+      const sex = c.sex || 'male';
+
+      // z ها
+      const zs = [];
+      if (last.weight != null) zs.push({ k: 'وزن', z: WHO.zScore('wfa', sex, last.weight, age).z });
+      if (last.height != null) zs.push({ k: 'قد', z: WHO.zScore('lhfa', sex, last.height, age).z });
+      if (last.head != null) zs.push({ k: 'دور سر', z: WHO.zScore('hcfa', sex, last.head, age).z });
+      if (!zs.length) {
+        el.innerHTML = '<div class="gs-card gs-info"><span class="gs-ic">📏</span>' +
+          '<div><b>برای این تاریخ اندازه‌ای ثبت نشده</b><small>وزن، قد یا دور سر وارد کنید</small></div></div>';
+        return;
+      }
+
+      const worst = zs.reduce(function (a, b) { return Math.abs(b.z) > Math.abs(a.z) ? b : a; });
+      const allNormal = zs.every(function (x) { return Math.abs(x.z) <= 2; });
+      const anyDanger = zs.some(function (x) { return Math.abs(x.z) > 3; });
+      const anyWarn = zs.some(function (x) { return Math.abs(x.z) > 2; });
+
+      let tone = 'ok', icon = '✅', title = 'رشد در محدودهٔ طبیعی', sub;
+      if (anyDanger) { tone = 'bad'; icon = '🚨'; title = 'نیاز به بررسی پزشک'; }
+      else if (anyWarn) { tone = 'warn'; icon = '⚠️'; title = 'خارج از محدودهٔ معمول'; }
+
+      const parts = zs.map(function (x) {
+        return x.k + ' z=' + fa(x.z.toFixed(1));
+      }).join(' • ');
+      sub = parts + ' — ' + fa(Math.floor(age)) + ' ماهگی';
+
+      // اگر روند نزولی محسوس باشد هشدار تکمیلی
+      let extra = '';
+      if (state.measures.length >= 2) {
+        const prev = state.measures[state.measures.length - 2];
+        if (prev.weight != null && last.weight != null) {
+          const aP = ageMonthsOn(Jalali.toDate(prev.date));
+          if (aP != null) {
+            const dz = WHO.zScore('wfa', sex, last.weight, age).z - WHO.zScore('wfa', sex, prev.weight, aP).z;
+            if (dz < -0.5) extra = '⚠️ افت ' + fa(Math.abs(dz).toFixed(1)) + ' واحد z از منحنی وزن';
+            else if (dz > 0.5) extra = '📈 صعود ' + fa(dz.toFixed(1)) + ' واحد z در وزن';
+          }
+        }
+      }
+
+      el.innerHTML = '<div class="gs-card gs-' + tone + '">' +
+        '<span class="gs-ic">' + icon + '</span>' +
+        '<div class="gs-body"><b>' + title + '</b><small>' + sub + '</small>' +
+        (extra ? '<small class="gs-extra">' + extra + '</small>' : '') + '</div></div>';
     }
 
     /* ---------- سرعت رشد (velocity) ----------
@@ -1304,7 +1582,7 @@
       return 'روند: ' + sign + dShown.replace('-', '') + ' ' + unit + ' در ' + fa(dm.toFixed(1)) + ' ماه (≈ ' + perMonth + ' ' + unit + ' در ماه)';
     }
 
-    return { add, remove, redraw, renderList, renderZ, renderVelocity, initDates, bindTap, clearPick, switchIndicator, switchRange, toggleFullscreen, exportImage, toggleTable, get selected() { return selected; }, get hit() { return hit; }, get chartState() { return chartState; } };
+    return { add, remove, redraw, renderList, renderZ, renderVelocity, renderStatus, initDates, bindTap, clearPick, switchIndicator, switchRange, toggleFullscreen, zoom, exportImage, toggleTable, get selected() { return selected; }, get hit() { return hit; }, get chartState() { return chartState; } };
   })();
 
   /* ---------- Vaccines module ---------- */

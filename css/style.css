@@ -899,3 +899,59 @@ body.dark .gs-ok { background: #08240f; border-color: #14532d; color: #86efac; }
 body.dark .gs-warn { background: #2a2108; border-color: #78550f; color: #fcd34d; }
 body.dark .gs-bad { background: #2a0f0f; border-color: #7f1d1d; color: #fca5a5; }
 body.dark .gs-info { background: #0d1c33; border-color: #1e3a63; color: #93c5fd; }
+
+/* ---------- نشانگر زندهٔ گریه ---------- */
+.cry-live {
+  margin-top: 10px; background: #f8fafc; border: 1px solid #e6edf7; border-radius: 12px;
+  padding: 9px 12px;
+}
+body.dark .cry-live { background: #101a2e; border-color: #1e2a44; }
+.cl-row { display: flex; align-items: center; gap: 8px; margin-bottom: 7px; }
+.cl-dot {
+  width: 9px; height: 9px; border-radius: 50%; background: #94a3b8; flex: none;
+  box-shadow: 0 0 0 3px rgba(148,163,184,.18);
+}
+.cl-dot.sound { background: #f59e0b; box-shadow: 0 0 0 3px rgba(245,158,11,.2); animation: pulseDot 1.1s infinite; }
+.cl-dot.cry { background: #16a34a; box-shadow: 0 0 0 3px rgba(22,163,74,.22); animation: pulseDot .85s infinite; }
+@keyframes pulseDot {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.28); opacity: .72; }
+}
+.cl-row span:last-child { font-size: 10.5px; color: var(--text-2); }
+.cl-row b { font-weight: 800; }
+.cl-meter { height: 5px; border-radius: 3px; background: #e2e8f0; overflow: hidden; }
+body.dark .cl-meter { background: #1e2a44; }
+.cl-fill {
+  height: 100%; width: 0%; border-radius: 3px;
+  background: linear-gradient(90deg, #22c55e, #f59e0b);
+  transition: width .09s linear;
+}
+
+/* ---------- نتیجه تشخیص گریه ---------- */
+.cry-verdict {
+  display: flex; align-items: center; gap: 10px; padding: 10px 13px; margin-bottom: 9px;
+  background: linear-gradient(135deg, #f0fdf4, #dcfce7); border: 1px solid #bbf7d0; border-radius: 12px;
+}
+body.dark .cry-verdict { background: #08240f; border-color: #14532d; }
+.cv-ic { font-size: 20px; }
+.cry-verdict b { display: block; font-size: 12px; font-weight: 800; color: #15803d; }
+body.dark .cry-verdict b { color: #86efac; }
+.cry-verdict small { font-size: 9.5px; color: #166534; opacity: .8; }
+body.dark .cry-verdict small { color: #4ade80; }
+
+.cry-unsure {
+  margin: 8px 0; padding: 7px 10px; background: #fffbeb; border: 1px solid #fde68a;
+  border-radius: 8px; font-size: 10px; color: #92400e; line-height: 1.7;
+}
+body.dark .cry-unsure { background: #2a2108; border-color: #78550f; color: #fcd34d; }
+
+.cry-detail {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 9px;
+}
+.drow {
+  display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  background: #f8fafc; border-radius: 8px; padding: 6px 9px;
+}
+body.dark .drow { background: #101a2e; }
+.drow span { font-size: 9px; color: var(--text-3); }
+.drow b { font-size: 10.5px; font-weight: 700; color: var(--text); }

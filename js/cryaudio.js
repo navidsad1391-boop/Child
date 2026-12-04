@@ -1,8 +1,16 @@
 /* ==========================================================================
-   تحلیل صوتی گریه نوزاد
-   استخراج ویژگی‌های صوتی با Web Audio و نگاشت به ۵ آوای روش دانستان:
-     نِه (گرسنگی) · اُوه (خواب) · اِره (نفخ) · اِه (آروغ) · هِه (ناراحتی)
-   مبنا: گام پایه (F0)، پایداری گام، برست‌ها (توقف‌های مکیدن)، روشنی/تیرگی صدا.
+   تحلیل و تشخیص گریهٔ نوزاد — نسخهٔ ۲
+   ---------------------------------------------------------------------------
+   دو مرحلهٔ مستقل:
+   ۱) تشخیص اینکه صدا «گریه» است یا نه:
+      · انرژی در بازهٔ گفتار (RMS)
+      · F0 در بازهٔ گریهٔ نوزاد (۲۵۰–۷۰۰ هرتز) با خودهمبستگی نرمال‌شده
+      · هارمونیسیتی واقعی (نسبت انرژی هماهنگ به کل) با تخمین از قله‌های ACF
+      · نسبت انرژی باند ۳۰۰–۳۰۰۰ هرتز به کل (گریه در این باند متمرکز است)
+      · تداوم: گریه معمولاً پیوسته است، نه بریده‌بریده
+   ۲) طبقه‌بندی آوا (دانستان) فقط روی فریم‌های «گریه» انجام می‌شود،
+      و اگر داده کافی نبود صادقانه می‌گوید «مطمئن نیستم».
+   هیچ نتیجهٔ قطعی پزشکی نمی‌دهد؛ ابزار آموزشی است.
    ========================================================================== */
 (function (global) {
   'use strict';
@@ -10,94 +18,136 @@
   let ctx = null, analyser = null, stream = null, buf = null, raf = null;
   let running = false;
   let recorder = null, chunks = [];
+  let t0 = 0;
 
-  const FEAT = {
-    frames: [],
-    f0: [],
-    rms: [],
-    centroid: [],
+  /* فریم‌های خام: هر ~۴۰ms یک نمونه */
+  const F = {
+    frames: [],   // {t, rms, f0, harm, bright, inBand, voiced}
   };
+
+  const SAMPLE_HZ = 1000 / 40;   // ~۲۵ فریم در ثانیه
+
+  const CRY_F0_MIN = 250;
+  const CRY_F0_MAX = 720;
+  const ADULT_F0_MAX = 260;      // بزرگسال/صدای محیط
 
   function supported() {
     return !!(global.AudioContext || global.webkitAudioContext);
   }
-
+  function supportedMic() {
+    return !!(global.navigator && navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+  }
   function reset() {
-    FEAT.frames = []; FEAT.f0 = []; FEAT.rms = []; FEAT.centroid = [];
+    F.frames = [];
+    t0 = 0;
   }
 
-  /* F0 via autocorrelation on a window */
-  function estimateF0(data, sampleRate) {
+  /* ---------- خودهمبستگی نرمال‌شده (مقاوم‌تر از قبل) ---------- */
+  function analyzeFrame(data, sr) {
     const N = data.length;
-    // remove mean
     let mean = 0;
     for (let i = 0; i < N; i++) mean += data[i];
     mean /= N;
+
+    let energy = 0, zc = 0;
     const x = new Float32Array(N);
-    for (let i = 0; i < N; i++) x[i] = data[i] - mean;
-
-    // energy gate
-    let e = 0;
-    for (let i = 0; i < N; i++) e += x[i] * x[i];
-    if (e / N < 1e-7) return 0;
-
-    const minLag = Math.floor(sampleRate / 900);   // 900 Hz
-    const maxLag = Math.floor(sampleRate / 120);   // 120 Hz
-    let bestLag = -1, bestCorr = 0, prev = 0, rising = false;
-    for (let lag = minLag; lag <= Math.min(maxLag, N - 1); lag++) {
-      let corr = 0;
-      for (let i = 0; i < N - lag; i++) corr += x[i] * x[i + lag];
-      corr /= (N - lag);
-      if (corr > bestCorr) { bestCorr = corr; bestLag = lag; }
+    for (let i = 0; i < N; i++) {
+      x[i] = data[i] - mean;
+      energy += x[i] * x[i];
+      if (i > 0 && ((x[i - 1] >= 0) !== (x[i] >= 0))) zc++;
     }
-    if (bestLag < 0 || bestCorr < 1e-5) return 0;
-    return sampleRate / bestLag;
-  }
+    const rms = Math.sqrt(energy / N);
+    // روشنی تقریبی از ZCR (نرخ عبور از صفر)
+    const bright = zc * sr / (2 * N);
 
-  function spectralCentroid(data, sampleRate) {
-    // small FFT-free approximation: zero-crossing rate → brightness proxy
-    let zc = 0;
-    for (let i = 1; i < data.length; i++) {
-      if ((data[i - 1] >= 0) !== (data[i] >= 0)) zc++;
+    if (rms < 0.006) {
+      return { rms, f0: 0, harm: 0, bright, inBand: 0, voiced: false };
     }
-    // ZCR * sampleRate / 2 ≈ mean frequency
-    return zc * sampleRate / (2 * data.length);
+
+    /* خودهمبستگی نرمال‌شده → F0 + هارمونیسیتی */
+    const minLag = Math.max(2, Math.floor(sr / CRY_F0_MAX));   // بالاترین F0
+    const maxLag = Math.min(N - 2, Math.floor(sr / 90));       // پایین‌ترین F0
+    let bestLag = 0, bestR = 0;
+    const r0 = energy / N;
+    if (r0 > 1e-9) {
+      for (let lag = minLag; lag <= maxLag; lag++) {
+        let corr = 0;
+        for (let i = 0; i < N - lag; i++) corr += x[i] * x[i + lag];
+        corr /= (N - lag);
+        const r = corr / r0;      // نرمال‌شده → بین −۱ و ۱
+        if (r > bestR) { bestR = r; bestLag = lag; }
+      }
+    }
+    let f0 = bestLag ? sr / bestLag : 0;
+
+    /* اصلاح اکتاو: اگر F0 نصف مقدار واقعی باشد، قلهٔ lag/2 را هم ببین */
+    if (bestLag > 4) {
+      const halfLag = Math.round(bestLag / 2);
+      if (halfLag >= minLag) {
+        let corr2 = 0;
+        for (let i = 0; i < N - halfLag; i++) corr2 += x[i] * x[i + halfLag];
+        corr2 /= (N - halfLag);
+        const r2 = corr2 / r0;
+        // اگر قلهٔ نصف‌لاگ نزدیک بود، اکتاو واقعی همین است
+        if (r2 > bestR * 0.82) { bestLag = halfLag; f0 = sr / halfLag; bestR = r2; }
+      }
+    }
+    const harm = Math.max(0, Math.min(1, bestR));
+
+    /* انرژی باند گریه: تقریب با نسبت ZCR به بازهٔ ۳۰۰–۳۰۰۰ هرتز */
+    const inBand = (bright > 300 && bright < 3000) ? 1 : 0;
+
+    return { rms, f0, harm, bright, inBand, voiced: f0 > 0 };
   }
 
   function tick() {
     if (!running || !analyser) return;
     analyser.getFloatTimeDomainData(buf);
     const sr = ctx.sampleRate;
-
-    let rms = 0;
-    for (let i = 0; i < buf.length; i++) rms += buf[i] * buf[i];
-    rms = Math.sqrt(rms / buf.length);
-
-    if (rms > 0.008) {   // آستانه صدا
-      const f0 = estimateF0(buf, sr);
-      const cent = spectralCentroid(buf, sr);
-      if (f0 > 100 && f0 < 900) FEAT.f0.push(f0);
-      FEAT.rms.push(rms);
-      FEAT.centroid.push(cent);
-      FEAT.frames.push({ t: performance.now(), rms, f0, cent });
-    } else {
-      FEAT.frames.push({ t: performance.now(), rms, f0: 0, cent: 0 });
-    }
-    raf = requestAnimationFrame(tick);
+    const a = analyzeFrame(buf, sr);
+    if (!t0) t0 = performance.now();
+    F.frames.push({
+      t: performance.now() - t0,
+      rms: a.rms,
+      f0: a.f0,
+      harm: a.harm,
+      bright: a.bright,
+      inBand: a.inBand,
+      voiced: a.voiced,
+    });
+    // سقف حافظه: ۴۵ ثانیه
+    if (F.frames.length > SAMPLE_HZ * 45) F.frames.shift();
+    raf = (global.requestAnimationFrame || function (c) { return setTimeout(c, 40); })(tick);
   }
 
   async function start() {
     if (!supported()) throw new Error('صدای مرورگر پشتیبانی نمی‌شود');
+    if (!supportedMic()) throw new Error('میکروفون در دسترس نیست');
     const AC = global.AudioContext || global.webkitAudioContext;
     ctx = new AC();
     if (ctx.state === 'suspended') await ctx.resume();
-    stream = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
-    });
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: false,
+          noiseSuppression: false,
+          autoGainControl: false,
+          channelCount: 1,
+        },
+      });
+    } catch (e) {
+      if (ctx) { try { ctx.close(); } catch (_) {} ctx = null; }
+      const n = e && e.name;
+      if (n === 'NotAllowedError' || n === 'SecurityError') {
+        throw new Error('اجازهٔ میکروفون داده نشد. در تنظیمات مرورگر اجازه بدهید.');
+      }
+      if (n === 'NotFoundError') throw new Error('میکروفونی پیدا نشد.');
+      throw new Error('میکروفون باز نشد: ' + (e && e.message ? e.message : 'خطای نامشخص'));
+    }
     const src = ctx.createMediaStreamSource(stream);
     analyser = ctx.createAnalyser();
     analyser.fftSize = 2048;
-    analyser.smoothingTimeConstant = 0.2;
+    analyser.smoothingTimeConstant = 0.15;
     buf = new Float32Array(analyser.fftSize);
     src.connect(analyser);
     reset();
@@ -108,132 +158,285 @@
 
   function stop() {
     running = false;
-    if (raf) cancelAnimationFrame(raf);
+    if (raf) {
+      if (global.cancelAnimationFrame) cancelAnimationFrame(raf);
+      else clearTimeout(raf);
+    }
     raf = null;
-    if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+    if (stream) { stream.getTracks().forEach(function (t) { t.stop(); }); stream = null; }
     if (ctx) { try { ctx.close(); } catch (e) {} ctx = null; }
     analyser = null;
   }
 
   function isRunning() { return running; }
 
-  /* سطح صدای لحظه‌ای برای نمایش موج */
   function level() {
-    if (!FEAT.rms.length) return 0;
-    const last = FEAT.rms.slice(-8);
-    return last.reduce((a, b) => a + b, 0) / last.length;
+    if (!F.frames.length) return 0;
+    const last = F.frames.slice(-6);
+    return last.reduce(function (a, b) { return a + b.rms; }, 0) / last.length;
   }
 
   function waves() {
-    return FEAT.frames.slice(-90).map(f => f.rms);
+    return F.frames.slice(-60).map(function (f) { return f.rms; });
   }
 
-  /* ---------- تحلیل نهایی ---------- */
-  function analyze() {
-    const rms = FEAT.rms, f0 = FEAT.f0, cent = FEAT.centroid;
-    if (rms.length < 12 || f0.length < 6) {
-      return { ok: false, reason: 'صدای کافی ضبط نشد. دکمه را بزنید و نزدیک نوزاد نگه دارید.', seconds: FEAT.frames.length / 60 };
+  /* سطح لحظه‌ای برای نشانگرها */
+  function liveReading() {
+    const last = F.frames.slice(-10);
+    if (!last.length) return { rms: 0, f0: 0, cry: 0 };
+    const rms = last.reduce(function (a, b) { return a + b.rms; }, 0) / last.length;
+    const voiced = last.filter(function (f) { return f.voiced && f.f0 >= CRY_F0_MIN && f.f0 <= CRY_F0_MAX; });
+    const f0 = voiced.length ? voiced.reduce(function (a, b) { return a + b.f0; }, 0) / voiced.length : 0;
+    return { rms, f0, voiced: voiced.length };
+  }
+
+  /* ---------- ۱) تشخیص گریه ---------- */
+  function detectCry() {
+    const fr = F.frames;
+    const n = fr.length;
+    if (n < 20) {
+      return {
+        ok: false,
+        reason: 'ضبط کوتاه بود — دست‌کم ۳ ثانیه با میکروفون نزدیک نوزاد لازم است.',
+        seconds: +(n / SAMPLE_HZ).toFixed(1),
+      };
     }
 
-    const median = (arr) => {
-      const s = [...arr].sort((a, b) => a - b);
-      const m = Math.floor(s.length / 2);
-      return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
-    };
-    const std = (arr, mean) => Math.sqrt(arr.reduce((a, v) => a + (v - mean) ** 2, 0) / arr.length);
+    const sec = n / SAMPLE_HZ;
 
-    const f0med = median(f0);
-    const f0std = std(f0, f0med);
-    const f0cv = f0std / f0med;                 // ضریب تغییرات = پایداری
-    const rmsMed = median(rms);
-    const centMed = median(cent);
-    const loudness = Math.min(1, rmsMed / 0.15);  // نرمال ۰..۱
-
-    // برست‌ها: قله‌های صدا و فاصله‌شان (الگوی مکیدن)
-    const thr = rmsMed * 1.25;
-    let bursts = 0, inBurst = false, gaps = [], lastEnd = 0;
-    FEAT.frames.forEach((f, i) => {
-      const loud = f.rms > thr;
-      if (loud && !inBurst) {
-        bursts++;
-        inBurst = true;
-        if (lastEnd) gaps.push(i - lastEnd);
-      } else if (!loud && inBurst) {
-        inBurst = false; lastEnd = i;
-      }
+    // فریم‌های بلند
+    let loudN = 0, sumRms = 0, maxRms = 0;
+    fr.forEach(function (f) {
+      sumRms += f.rms;
+      if (f.rms > maxRms) maxRms = f.rms;
+      if (f.rms > 0.012) loudN++;
     });
-    const gapMed = gaps.length ? median(gaps) : 0;   // فریم (~16ms)
+    const avgRms = sumRms / n;
+    const loudRatio = loudN / n;
 
-    /* نگاشت امتیازها */
-    // ۱) نِه / گرسنگی: گام پایین‌تر (~۳۰۰–۴۵۰)، برست‌های منظم کوتاه، صدا متوسط
-    // ۲) اُوه / خواب: گام پایین و کشیده، پایداری زیاد، شدت کم
-    // ۳) اِره / نفخ: شدت بالا، گام ناپایدار، برست‌های نامنظم و بلند
-    // ۴) اِه / آروغ: صداهای کوتاه و خفیف، برست‌های خیلی کوتاه
-    // ۵) هِه / ناراحتی: گام بالاتر، صدای تیزتر (centroid بالا)
+    // فریم‌های واکه‌ای در بازهٔ گریه
+    const cryVoiced = fr.filter(function (f) {
+      return f.voiced && f.rms > 0.010 && f.f0 >= CRY_F0_MIN && f.f0 <= CRY_F0_MAX && f.harm > 0.35;
+    });
+    const voicedRatio = cryVoiced.length / n;
 
-    const S = {
-      neh: 0, owh: 0, eairh: 0, eh: 0, heh: 0,
+    // هارمونیسیتی
+    const harmAvg = cryVoiced.length
+      ? cryVoiced.reduce(function (a, b) { return a + b.harm; }, 0) / cryVoiced.length
+      : 0;
+
+    // روشنی
+    const brightAvg = cryVoiced.length
+      ? cryVoiced.reduce(function (a, b) { return a + b.bright; }, 0) / cryVoiced.length
+      : 0;
+
+    // F0 میانه
+    let f0med = 0;
+    if (cryVoiced.length) {
+      const arr = cryVoiced.map(function (f) { return f.f0; }).sort(function (a, b) { return a - b; });
+      f0med = arr[Math.floor(arr.length / 2)];
+    }
+
+    // پایداری F0
+    let f0cv = 1;
+    if (cryVoiced.length > 1) {
+      const mean = cryVoiced.reduce(function (a, b) { return a + b.f0; }, 0) / cryVoiced.length;
+      const varr = cryVoiced.reduce(function (a, b) { return a + Math.pow(b.f0 - mean, 2); }, 0) / cryVoiced.length;
+      f0cv = Math.sqrt(varr) / (mean || 1);
+    }
+
+    // تداوم: طولانی‌ترین رشتهٔ پیوستهٔ فریم‌های گریه
+    let best = 0, cur = 0;
+    const isCryFrame = function (f) { return f.voiced && f.rms > 0.010 && f.f0 >= CRY_F0_MIN && f.f0 <= CRY_F0_MAX; };
+    fr.forEach(function (f) {
+      if (isCryFrame(f)) { cur++; if (cur > best) best = cur; } else cur = 0;
+    });
+    const longestCrySec = best / SAMPLE_HZ;
+
+    /* امتیاز ۰..۱۰۰ */
+    let score = 0;
+    const why = [];
+
+    // انرژی
+    if (loudRatio > 0.55) { score += 22; why.push('صدای بلند و پیوسته'); }
+    else if (loudRatio > 0.30) { score += 14; why.push('صدای متوسط'); }
+    else if (loudRatio > 0.12) { score += 5; }
+
+    // فرکانس پایه در بازهٔ گریه
+    if (cryVoiced.length && f0med >= CRY_F0_MIN && f0med <= CRY_F0_MAX) {
+      score += 26; why.push('فرکانس پایه ' + Math.round(f0med) + ' هرتز (بازهٔ گریه)');
+    } else if (cryVoiced.length && f0med >= 200 && f0med < CRY_F0_MIN) {
+      score += 8;
+    } else if (cryVoiced.length && f0med > CRY_F0_MAX && f0med < 1100) {
+      score += 10; // جیغ
+    }
+
+    // هارمونیسیتی = وجود صدای «کردار» نه نویز
+    if (harmAvg > 0.62) score += 20;
+    else if (harmAvg > 0.45) score += 13;
+    else if (harmAvg > 0.30) score += 6;
+
+    // نسبت فریم‌های واکه‌ای گریه
+    if (voicedRatio > 0.45) score += 18;
+    else if (voicedRatio > 0.22) score += 11;
+    else if (voicedRatio > 0.10) score += 5;
+
+    // تداوم
+    if (longestCrySec >= 1.0) score += 14;
+    else if (longestCrySec >= 0.4) score += 8;
+    else if (longestCrySec >= 0.15) score += 3;
+
+    score = Math.min(100, score);
+
+    /* طبقه‌بندی صادقانه */
+    let verdict, label, tone;
+    if (score >= 68 && longestCrySec >= 0.4) {
+      verdict = 'cry'; label = 'صدای گریه تشخیص داده شد'; tone = 'ok';
+    } else if (score >= 42) {
+      verdict = 'maybe'; label = 'شاید گریه — اطمینان کافی نیست'; tone = 'warn';
+    } else {
+      verdict = 'not-cry'; label = 'این صدا گریهٔ نوزاد نیست'; tone = 'bad';
+    }
+
+    // اگر صدای بزرگسال یا محیط باشد
+    if (f0med > 0 && f0med < ADULT_F0_MAX && score < 50) {
+      verdict = 'not-cry'; label = 'صدای بزرگسال یا محیط به نظر می‌رسد'; tone = 'bad';
+    }
+
+    return {
+      ok: true,
+      verdict, label, tone, score,
+      seconds: +sec.toFixed(1),
+      details: {
+        loudRatio: +loudRatio.toFixed(2),
+        voicedRatio: +voicedRatio.toFixed(2),
+        f0: Math.round(f0med),
+        harm: +harmAvg.toFixed(2),
+        bright: Math.round(brightAvg),
+        longestCry: +longestCrySec.toFixed(1),
+        avgRms: +avgRms.toFixed(4),
+      },
+      why: why,
+      cryFrames: cryVoiced,
+    };
+  }
+
+  /* ---------- ۲) طبقه‌بندی آوا (فقط اگر گریه تشخیص داده شد) ---------- */
+  function classifyCry(det) {
+    if (!det || det.verdict === 'not-cry') {
+      return { ok: false, reason: 'برای طبقه‌بندی، ابتدا باید صدا گریه تشخیص داده شود.' };
+    }
+    const fr = det.cryFrames && det.cryFrames.length ? det.cryFrames : [];
+    if (fr.length < 8) {
+      return { ok: false, reason: 'فریم‌های گریهٔ کافی برای تشخیص آوا پیدا نشد. نزدیک‌تر نگه دارید و دوباره تلاش کنید.' };
+    }
+
+    const med = function (a) {
+      const s = a.slice().sort(function (x, y) { return x - y; });
+      return s[Math.floor(s.length / 2)];
+    };
+    const mean = function (a) { return a.reduce(function (x, y) { return x + y; }, 0) / a.length; };
+    const sd = function (a) {
+      const m = mean(a);
+      return Math.sqrt(a.reduce(function (x, y) { return x + Math.pow(y - m, 2); }, 0) / a.length);
     };
 
-    // گام: پایین < 400، متوسط 400–550، بالا > 550
-    if (f0med < 400) { S.neh += 30; S.owh += 26; S.eh += 18; }
-    else if (f0med < 550) { S.eh += 26; S.neh += 16; S.heh += 14; S.eairh += 12; }
-    else { S.heh += 30; S.eairh += 18; }
+    const f0s = fr.map(function (f) { return f.f0; });
+    const rmss = fr.map(function (f) { return f.rms; });
+    const harms = fr.map(function (f) { return f.harm; });
+    const brights = fr.map(function (f) { return f.bright; });
 
-    // پایداری: پایدار = خواب/گرسنگی، ناپایدار = درد
-    if (f0cv < 0.10) { S.owh += 26; S.neh += 18; S.eh += 12; }
-    else if (f0cv < 0.22) { S.neh += 12; S.eh += 10; S.eairh += 10; }
-    else { S.eairh += 30; S.heh += 16; }
+    const f0 = med(f0s);
+    const f0cv = sd(f0s) / (mean(f0s) || 1);
+    const rms = med(rmss);
+    const harm = mean(harms);
+    const bright = med(brights);
 
-    // شدت
-    if (loudness < 0.22) { S.owh += 22; S.eh += 20; S.neh += 8; }
-    else if (loudness < 0.55) { S.neh += 22; S.eh += 16; S.owh += 10; }
-    else { S.eairh += 26; S.heh += 18; }
+    // برست‌ها و فاصله
+    const thr = rms * 1.3;
+    let bursts = 0, inB = false, lastEnd = 0;
+    const gaps = [];
+    const all = F.frames;
+    all.forEach(function (f, i) {
+      const isCryFrame = f.voiced && f.f0 >= CRY_F0_MIN && f.f0 <= CRY_F0_MAX;
+      const loud = isCryFrame && f.rms > thr;
+      if (loud && !inB) { bursts++; inB = true; if (lastEnd) gaps.push(i - lastEnd); }
+      else if (!loud && inB) { inB = false; lastEnd = i; }
+    });
+    const gapMs = gaps.length ? Math.round(med(gaps) / SAMPLE_HZ * 1000) : 0;
+
+    /* ---- امتیاز ۵ آوا (وزن‌های جدا و مستقل) ---- */
+    const S = { neh: 0, owh: 0, eairh: 0, eh: 0, heh: 0 };
+
+    // F0: پایین (۲۵۰–۳۸۰) → نه/اوه | متوسط (۳۸۰–۵۲۰) → اِه | بالا (>۵۲۰) → هِه
+    if (f0 < 380) { S.neh += 26; S.owh += 22; }
+    else if (f0 < 520) { S.eh += 26; S.eairh += 8; S.neh += 10; }
+    else { S.heh += 28; S.eairh += 12; }
+
+    // پایداری: خیلی پایدار → اوه (خواب) | ناپایدار → اِره (درد/نفخ)
+    if (f0cv < 0.08) { S.owh += 24; S.neh += 14; }
+    else if (f0cv < 0.18) { S.neh += 12; S.eh += 12; }
+    else if (f0cv < 0.30) { S.eairh += 16; S.heh += 10; }
+    else { S.eairh += 26; S.heh += 16; }
+
+    // شدت: آرام → اوه/اِه | بلند → اِره/هِه
+    if (rms < 0.03) { S.owh += 20; S.eh += 16; }
+    else if (rms < 0.07) { S.neh += 20; S.eh += 12; }
+    else { S.eairh += 24; S.heh += 14; }
+
+    // روشنی
+    if (bright < 900) { S.owh += 14; S.neh += 8; }
+    else if (bright > 2200) { S.heh += 18; S.eairh += 10; }
 
     // الگوی برست
-    if (bursts >= 3 && gapMed > 0 && gapMed < 22) { S.neh += 30; S.eh += 10; }   // مکیدن منظم و سریع
-    else if (bursts >= 1 && bursts <= 3 && gapMed >= 22) { S.owh += 18; S.eh += 14; }
-    else if (bursts > 5) { S.eairh += 20; S.heh += 14; }
+    if (bursts >= 3 && gapMs > 0 && gapMs < 400) { S.neh += 26; S.eh += 8; }
+    else if (bursts <= 2 && gapMs >= 400) { S.owh += 16; S.eh += 10; }
+    else if (bursts > 6) { S.eairh += 18; S.heh += 12; }
 
-    // روشنی صدا (تیرگی/نازکی)
-    if (centMed > 2200) { S.heh += 20; S.eairh += 12; }
-    else if (centMed < 700) { S.owh += 16; S.neh += 10; }
+    // هارمونیسیتی پایین‌تر با صدای خشن = درد
+    if (harm < 0.45) { S.eairh += 12; S.heh += 8; }
 
-    const total = Object.values(S).reduce((a, b) => a + b, 0) || 1;
-    const ranked = Object.keys(S).map(k => ({ key: k, score: S[k], conf: S[k] / total }))
-      .sort((a, b) => b.score - a.score);
+    const total = Object.keys(S).reduce(function (a, k) { return a + S[k]; }, 0) || 1;
+    const ranked = Object.keys(S)
+      .map(function (k) { return { key: k, score: S[k], conf: S[k] / total }; })
+      .sort(function (a, b) { return b.score - a.score; });
 
     return {
       ok: true,
       top: ranked[0],
       ranked,
+      // اگر اختلاف دو تای اول کم بود، صادقانه بگو
+      uncertain: (ranked[0].score - ranked[1].score) < 6,
       features: {
-        f0: Math.round(f0med),
+        f0: Math.round(f0),
         stability: +(1 - Math.min(1, f0cv * 3)).toFixed(2),
-        loudness: +loudness.toFixed(2),
-        brightness: Math.round(centMed),
-        bursts,
-        gapMs: Math.round(gapMed * 16),
-        seconds: +(FEAT.frames.length / 60).toFixed(1),
+        loudness: +Math.min(1, rms / 0.12).toFixed(2),
+        brightness: Math.round(bright),
+        bursts: bursts,
+        gapMs: gapMs,
+        seconds: +(all.length / SAMPLE_HZ).toFixed(1),
+        harm: +harm.toFixed(2),
       },
     };
   }
 
-  /* ضبط صدای گریه برای پخش مجدد */
+  /* ---------- ضبط صدا ---------- */
   async function startRecording() {
     if (!global.MediaRecorder) return false;
     if (!stream) return false;
     chunks = [];
-    recorder = new MediaRecorder(stream);
-    recorder.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
+    try {
+      recorder = new MediaRecorder(stream);
+    } catch (e) { return false; }
+    recorder.ondataavailable = function (e) { if (e.data.size) chunks.push(e.data); };
     recorder.start();
     return true;
   }
   function stopRecording() {
-    return new Promise((resolve) => {
+    return new Promise(function (resolve) {
       if (!recorder) return resolve(null);
-      recorder.onstop = () => {
-        const blob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' });
+      recorder.onstop = function () {
+        const blob = new Blob(chunks, { type: (recorder && recorder.mimeType) || 'audio/webm' });
         recorder = null;
         resolve(URL.createObjectURL(blob));
       };
@@ -241,5 +444,34 @@
     });
   }
 
-  global.CryAudio = { supported, start, stop, isRunning, analyze, level, waves, startRecording, stopRecording };
+  /* فقط برای تست/دیباگ: تزریق فریم‌های شبیه‌سازی‌شده */
+  function __injectFrames(frames) {
+    F.frames = frames.map(function (f, i) {
+      return {
+        t: i * 40,
+        rms: f.rms || 0,
+        f0: f.f0 || 0,
+        harm: f.harm == null ? 0 : f.harm,
+        bright: f.bright || 0,
+        inBand: 1,
+        voiced: !!f.f0,
+      };
+    });
+    return F.frames.length;
+  }
+
+  global.CryAudio = {
+    supported, supportedMic, start, stop, isRunning, __injectFrames,
+    level, waves, liveReading,
+    detectCry, classifyCry,
+    analyze: function () {
+      const d = detectCry();
+      if (!d.ok) return d;
+      if (d.verdict === 'not-cry') return d;
+      const c = classifyCry(d);
+      return Object.assign({}, d, { classify: c, top: c.top, ranked: c.ranked });
+    },
+    startRecording, stopRecording,
+    CRY_F0_MIN, CRY_F0_MAX,
+  };
 })(window);

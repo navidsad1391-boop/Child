@@ -115,8 +115,10 @@
     return WEEKDAYS[(dow + 1) % 7];
   }
 
+  const toFa = (v) => String(v).replace(/\d/g, d => '۰۱۲۳۴۵۶۷۸۹'[d]);
+
   function format(j, withWeekday) {
-    const base = j.jd + ' ' + MONTHS[j.jm - 1] + ' ' + j.jy;
+    const base = toFa(j.jd) + ' ' + MONTHS[j.jm - 1] + ' ' + toFa(j.jy);
     return withWeekday ? weekday(j) + '، ' + base : base;
   }
 
@@ -127,7 +129,7 @@
     fromJDN: (n) => d2j(n),
     today: todayJalaali,
     daysBetween, addDays, monthLength, isLeapJalaaliYear,
-    format, weekday, MONTHS, WEEKDAYS,
+    format, weekday, MONTHS, WEEKDAYS, toFa,
     fromDate: (d) => d2j(g2d(d.getFullYear(), d.getMonth() + 1, d.getDate())),
     toDate: (j) => { const g = d2g(j2d(j.jy, j.jm, j.jd)); return new Date(g.gy, g.gm - 1, g.gd); },
   };

@@ -8,6 +8,7 @@
     sleepingSince: null,   // timestamp ms
     today: null,           // 'YYYY-M-D' gregorian key
     sessions: [],          // [{start, end}]
+    history: {},           // 'YYYY-M-D' -> total ms
   };
   let tick = null;
   let breathTimer = null;
@@ -24,8 +25,15 @@
     } catch (e) {}
     const today = keyOf(new Date());
     if (state.today !== today) {
+      // روز قبل را در تاریخچه ذخیره کن
+      const prevTotal = state.sessions.reduce((a, s) => a + (s.end - s.start), 0);
+      if (prevTotal > 0) state.history[state.today] = prevTotal;
       state.today = today;
       state.sessions = state.sessions.filter(s => keyOf(new Date(s.end)) === today);
+      // فقط ۱۴ روز آخر
+      const keys = Object.keys(state.history).sort();
+      while (keys.length > 14) delete state.history[keys.shift()];
+      save();
     }
   }
   function save() {
@@ -146,8 +154,28 @@
     cycle();
   }
 
+  /* آمار ۷ روز اخیر برای نمودار */
+  function last7Days() {
+    const out = [];
+    const now = new Date();
+    for (let i = 6; i >= 0; i--) {
+      const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
+      const k = keyOf(d);
+      let ms = 0;
+      if (k === state.today) {
+        ms = state.sessions.reduce((a, x) => a + (x.end - x.start), 0);
+        if (state.sleepingSince) ms += Date.now() - state.sleepingSince;
+      } else {
+        ms = state.history[k] || 0;
+      }
+      const j = global.Jalali.fromDate(d);
+      out.push({ key: k, j, ms, hours: ms / 3600000, label: fa(j.jd) });
+    }
+    return out;
+  }
+
   global.Sleep = {
     load, render, startClock, toggle, addManual, todayStats, isSleeping, toggleBreath,
-    fmtDur, fa,
+    fmtDur, fa, last7Days,
   };
 })(window);

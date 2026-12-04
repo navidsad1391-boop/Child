@@ -23,6 +23,7 @@
       </div>
     </div>
     <div class="actions">
+      <button class="icon-btn plain" onclick="App.toggleTheme()" title="حالت شب" id="themeBtn">🌙</button>
       <button class="icon-btn" onclick="App.openProfile()" title="پروفایل">👤</button>
     </div>
   </header>
@@ -140,10 +141,12 @@
 
       <div class="card">
         <div class="card-title"><span class="em">📊</span> وضعیت آخرین اندازه</div>
+        <div class="card-sub">z-score و صدک نسبت به استاندارد WHO؛ مقایسه با اندازه قبلی</div>
         <div class="zcard" id="zCards">
           <div class="zcell"><div class="k">وزن برای سن</div><div class="val">—</div><div class="note">—</div></div>
           <div class="zcell"><div class="k">قد برای سن</div><div class="val">—</div><div class="note">—</div></div>
         </div>
+        <div id="zNote" class="hint" style="margin-top:12px;line-height:1.9"></div>
       </div>
 
       <div class="card">
@@ -291,6 +294,13 @@
       </div>
 
       <div class="card">
+        <div class="card-title"><span class="em">📅</span> خواب هفت روز گذشته</div>
+        <div class="card-sub">مجموع ساعت خواب روزانه — الگوی خواب کودک را ببینید.</div>
+        <div class="chart-wrap"><canvas id="sleepChart" style="height:170px"></canvas></div>
+        <div id="sleepAvg" class="hint"></div>
+      </div>
+
+      <div class="card">
         <div class="card-title"><span class="em">🫁</span> تنفس آرام والد</div>
         <div class="card-sub">یک چرخه ۴ ثانیه دم، ۶ ثانیه بازدم — همراه نوزاد آرام شوید.</div>
         <div class="breath-ring" id="breathRing">
@@ -393,6 +403,37 @@
   </div>
 </div>
 
+<!-- ================= MODAL: DOCTOR SUMMARY ================= -->
+<div class="modal" id="modal-summary">
+  <div class="backdrop" onclick="App.closeModal('modal-summary')"></div>
+  <div class="sheet">
+    <div class="sheet-handle"></div>
+    <div class="sheet-head">
+      <h3>خلاصه برای پزشک</h3>
+      <button class="close-btn" onclick="App.closeModal('modal-summary')">✕</button>
+    </div>
+    <p class="hint" style="margin-bottom:8px">این متن سن، آخرین اندازه‌ها، z-score و وضعیت واکسن را خلاصه می‌کند. کپی کنید و به پزشک نشان دهید.</p>
+    <div id="summaryWarn" class="result-box warn" style="display:none;font-size:11.5px"></div>
+    <textarea id="summaryText" rows="11" class="input" style="font-size:11.5px;line-height:1.9;resize:vertical" readonly></textarea>
+    <button class="btn block mt" onclick="App.copySummary()">📋 کپی خلاصه</button>
+  </div>
+</div>
+
+<!-- ================= MODAL: BACKUP TEXT (fallback) ================= -->
+<div class="modal" id="modal-backup">
+  <div class="backdrop" onclick="App.closeModal('modal-backup')"></div>
+  <div class="sheet">
+    <div class="sheet-handle"></div>
+    <div class="sheet-head">
+      <h3>پشتیبان داده‌ها</h3>
+      <button class="close-btn" onclick="App.closeModal('modal-backup')">✕</button>
+    </div>
+    <p class="hint" style="margin-bottom:8px">متن زیر را کپی و در جای امنی ذخیره کنید. برای بازیابی، همان را در فایل <code>.json</code> ذخیره و از «بازیابی» استفاده کنید.</p>
+    <textarea id="backupText" class="input num" rows="9" style="direction:ltr;text-align:left;font-size:11px;font-family:monospace;resize:vertical" readonly></textarea>
+    <button class="btn block mt" onclick="App.copyBackup()">📋 کپی متن</button>
+  </div>
+</div>
+
 <!-- ================= MODAL: PROFILE ================= -->
 <div class="modal" id="modal-profile">
   <div class="backdrop" onclick="App.closeModal('modal-profile')"></div>
@@ -413,6 +454,7 @@
     <div class="card tight" style="background:#f8fafc;border:none">
       <div class="kv"><span class="k">تاریخ تولد</span><span class="v" id="pfBirth">—</span></div>
       <div class="kv"><span class="k">جنسیت</span><span class="v" id="pfSex">—</span></div>
+      <div class="kv" style="display:none"><span class="k">سن حاملگی هنگام تولد</span><span class="v" id="pfGestKv">—</span></div>
       <div class="kv"><span class="k">آخرین اندازه‌گیری</span><span class="v" id="pfLast">—</span></div>
     </div>
 
@@ -444,7 +486,34 @@
         </select>
       </div>
     </div>
+    <div class="field">
+      <label>سن حاملگی هنگام تولد (هفته) — اختیاری</label>
+      <select class="select" id="pfGest">
+        <option value="">نمی‌دانم / ترم</option>
+        <option value="34">۳۴ هفته (نارس)</option>
+        <option value="35">۳۵ هفته (نارس)</option>
+        <option value="36">۳۶ هفته (نارس)</option>
+        <option value="37">۳۷ هفته</option>
+        <option value="38">۳۸ هفته</option>
+        <option value="39">۳۹ هفته</option>
+        <option value="40">۴۰ هفته</option>
+        <option value="41">۴۱ هفته</option>
+        <option value="42">۴۲ هفته</option>
+      </select>
+      <div class="hint">برای نوزاد نارس، سن اصلاح‌شده تا ۲ سالگی در محاسبه رشد استفاده می‌شود.</div>
+    </div>
     <button class="btn block" onclick="App.saveProfile()">ذخیره</button>
+
+    <button class="btn block soft" style="margin-bottom:10px" onclick="App.closeModal('modal-profile');App.openSummary()">🩺 خلاصه برای پزشک</button>
+
+    <div class="section-label">پشتیبان‌گیری</div>
+    <div class="grid-2">
+      <button class="btn soft" onclick="App.exportData()">⬇️ خروجی JSON</button>
+      <label class="btn ghost" style="cursor:pointer;justify-content:center">
+        ⬆️ بازیابی
+        <input type="file" accept="application/json" style="display:none" onchange="if(this.files[0])App.importData(this.files[0])">
+      </label>
+    </div>
 
     <div class="section-label">امکانات</div>
     <div class="grid-2">

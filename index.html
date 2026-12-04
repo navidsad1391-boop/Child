@@ -36,7 +36,7 @@
     <button class="tab" data-view="jaundice" onclick="App.go('jaundice')">👁️ زردی</button>
     <button class="tab" data-view="cry" onclick="App.go('cry')">😭 گریه</button>
     <button class="tab" data-view="sleep" onclick="App.go('sleep')">💤 خواب</button>
-    <button class="tab" data-view="doctor" onclick="App.go('doctor')">🩺 راهنما</button>
+    <button class="tab" data-view="doctor" onclick="App.go('doctor')">💬 چت</button>
   </nav>
 
   <main>
@@ -172,10 +172,35 @@
 
     <!-- ================= JAUNDICE ================= -->
     <section id="view-jaundice" class="view">
-      <div class="card">
-        <div class="card-title"><span class="em">👁️</span> ارزیابی زردی نوزاد</div>
-        <div class="card-sub">بر اساس آستانه‌های نوردرمانی AAP 2022، سن بارداری و ساعت عمر.</div>
+      <div class="seg" id="jSeg">
+        <button class="seg-btn active" data-tab="camera" onclick="Jaundice.setTab('camera')">📷 با دوربین</button>
+        <button class="seg-btn" data-tab="calc" onclick="Jaundice.setTab('calc')">🔢 با عدد</button>
+        <button class="seg-btn" data-tab="zone" onclick="Jaundice.setTab('zone')">🧭 ناحیه بدن</button>
+      </div>
 
+      <!-- CAMERA -->
+      <div class="card jtab" id="jPane-camera">
+        <div class="card-title"><span class="em">📷</span> سنجش زردی با دوربین</div>
+        <div class="card-sub">دوربین را روی پیشانی یا سینهٔ نوزاد بگیرید؛ کادر وسط را روی پوست نگه دارید. نور طبیعی و یکنواخت، بدون فلاش.</div>
+        <div class="cam-wrap">
+          <video id="jaunVideo" playsinline muted></video>
+          <div class="cam-roi" id="camRoi"></div>
+          <div class="cam-badge" id="camBadge">دوربین خاموش</div>
+        </div>
+        <div class="cam-swatch" id="camSwatch"></div>
+        <div class="grid-2 mt">
+          <button class="btn" id="camStartBtn" onclick="Jaundice.toggleCamera()">روشن کردن دوربین</button>
+          <button class="btn soft" id="camScanBtn" onclick="Jaundice.scanOnce()" disabled>اندازه‌گیری</button>
+        </div>
+        <button class="btn block ghost mt" onclick="Jaundice.calibrate()">🎯 کالیبراسیون با کاغذ سفید</button>
+        <div id="jaunCamResult"></div>
+        <div class="hint">این سنجش <b>نسبی</b> است و به نور محیط حساس. برای تشخیص قطعی، بیلی‌روبین سرم لازم است.</div>
+      </div>
+
+      <!-- CALC -->
+      <div class="card jtab" id="jPane-calc" style="display:none">
+        <div class="card-title"><span class="em">🔢</span> ارزیابی با آستانه‌های AAP 2022</div>
+        <div class="card-sub">اگر عدد بیلی‌روبین (آزمایش یا TcB) را دارید، دقیق‌ترین ارزیابی همین است.</div>
         <div class="field">
           <label>سن بارداری هنگام تولد (هفته)</label>
           <select class="select" id="jGa">
@@ -190,14 +215,12 @@
             <option value="34">کمتر از ۳۵ هفته</option>
           </select>
         </div>
-
         <div class="field">
           <label>عوامل خطر نوروتوکسیسیتی</label>
           <div class="chipset">
             <label><input type="checkbox" id="jRisk"><span>همولیز ایمنی / G6PD / سپسیس / آلبومین &lt; ۳</span></label>
           </div>
         </div>
-
         <div class="grid-2">
           <div class="field">
             <label>ساعت عمر نوزاد</label>
@@ -208,16 +231,15 @@
             <input type="text" class="input num" id="jLevel" placeholder="مثلاً ۱۲.۵" inputmode="decimal" autocomplete="off">
           </div>
         </div>
-
         <div class="row" style="margin-bottom:12px">
           <button class="btn sm ghost" onclick="Jaundice.fillNow()">محاسبه از تاریخ تولد</button>
         </div>
-
         <button class="btn block" onclick="Jaundice.evaluate()">ارزیابی</button>
         <div id="jResult"></div>
       </div>
 
-      <div class="card">
+      <!-- ZONE -->
+      <div class="card jtab" id="jPane-zone" style="display:none">
         <div class="card-title"><span class="em">🧭</span> راهنمای ناحیه زردی (کرامر)</div>
         <div class="card-sub">تخمین تقریبی پیشرفت زردی بر اساس ناحیه درگیر — جایگزین آزمایش نیست.</div>
         <div class="zone-pick" id="zonePick">
@@ -230,28 +252,49 @@
         <div id="zoneResult" class="hint" style="margin-top:10px">یک ناحیه را انتخاب کنید.</div>
       </div>
 
-      <div class="disclaimer">این ابزار غربالگری آموزشی است و جایگزین اندازه‌گیری بیلی‌روبین سرم و تشخیص پزشک نیست. در هر نوزاد با زردی در ۲۴ ساعت اول، زردی تا کف دست و پا، یا بی‌حالی و تغذیه ضعیف، فوراً به پزشک مراجعه کنید.</div>
+      <div class="disclaimer">این ابزار غربالگری آموزشی است و جایگزین اندازه‌گیری بیلی‌روبین سرم و تشخیص پزشک نیست. زردی در ۲۴ ساعت اول، زردی تا کف دست و پا، بی‌حالی یا تغذیه ضعیف = مراجعه فوری.</div>
     </section>
 
     <!-- ================= CRY ================= -->
     <section id="view-cry" class="view">
-      <div class="card">
-        <div class="card-title"><span class="em">😭</span> تحلیل گریه (روش دانستان)</div>
-        <div class="card-sub">به صدای گریه گوش دهید و نزدیک‌ترین صدا را انتخاب کنید. آوای اول هر گریه، سرنخ نیاز است.</div>
-        <div class="cry-grid" id="cryGrid"></div>
+      <div class="seg" id="cSeg">
+        <button class="seg-btn active" data-tab="mic" onclick="Cry.setTab('mic')">🎤 با صدا</button>
+        <button class="seg-btn" data-tab="manual" onclick="Cry.setTab('manual')">🖐️ دستی</button>
+        <button class="seg-btn" data-tab="check" onclick="Cry.setTab('check')">✅ چک‌لیست</button>
+      </div>
+
+      <!-- MIC -->
+      <div class="card ctab" id="cPane-mic">
+        <div class="card-title"><span class="em">🎤</span> تحلیل گریه با صدا</div>
+        <div class="card-sub">دکمه را بزنید و گوشی را در فاصلهٔ ۳۰ سانتی‌متری از نوزاد نگه دارید. ۱۰ تا ۱۵ ثانیه گریه کافی است.</div>
+        <div class="mic-wrap">
+          <div class="mic-wave" id="micWave"></div>
+          <div class="mic-label" id="micLabel">آماده</div>
+        </div>
+        <div class="row mt">
+          <button class="btn" id="micBtn" style="flex:1" onclick="Cry.toggleMic()">🎤 شروع شنیدن</button>
+          <button class="btn soft" id="micAnalyzeBtn" onclick="Cry.analyzeMic()" disabled>تحلیل</button>
+        </div>
         <div id="cryResult"></div>
+        <div class="hint">تحلیل صدا بر پایهٔ گام، پایداری و الگوی برست است. اگر نتیجه مبهم بود، از حالت «دستی» و چک‌لیست هم استفاده کنید.</div>
       </div>
-      <div class="card">
-        <div class="card-title"><span class="em">🫧</span> چک‌لیست آرام‌سازی</div>
-        <div class="card-sub">اگر علت مشخص نشد، این موارد را به ترتیب امتحان کنید.</div>
-        <ul class="timeline">
-          <li class="tl"><span class="dot" style="background:#eff6ff">🍼</span><div class="body"><b>تغذیه</b><span>آخرین شیردهی چقدر پیش بوده؟</span></div></li>
-          <li class="tl"><span class="dot" style="background:#ecfdf5">🧷</span><div class="body"><b>پوشک</b><span>خیس یا کثیف است؟</span></div></li>
-          <li class="tl"><span class="dot" style="background:#fffbeb">🌡️</span><div class="body"><b>دما</b><span>لباس اضافه یا کم ندارد؟ اتاق ۲۰–۲۲ درجه</span></div></li>
-          <li class="tl"><span class="dot" style="background:#f5f3ff">🤱</span><div class="body"><b>آروغ و نفخ</b><span>پس از شیر، آروغ گرفته؟ ماساژ شکم</span></div></li>
-          <li class="tl"><span class="dot" style="background:#fff1f2">🎧</span><div class="body"><b>صدای سفید</b><span>از تب «خواب» صدای سفید را روشن کنید</span></div></li>
-        </ul>
+
+      <!-- MANUAL -->
+      <div class="card ctab" id="cPane-manual" style="display:none">
+        <div class="card-title"><span class="em">🖐️</span> انتخاب دستی آوا (دانستان)</div>
+        <div class="card-sub">صدای گریه را بشنوید و نزدیک‌ترین آوا را انتخاب کنید.</div>
+        <div class="cry-grid" id="cryGrid"></div>
+        <div id="cryManualResult"></div>
       </div>
+
+      <!-- CHECK -->
+      <div class="card ctab" id="cPane-check" style="display:none">
+        <div class="card-title"><span class="em">✅</span> چک‌لیست آرام‌سازی</div>
+        <div class="card-sub">اگر علت مشخص نشد، این موارد را به ترتیب امتحان و تیک بزنید.</div>
+        <div id="cryChecklist"></div>
+        <div id="cryCheckProgress" class="hint mt"></div>
+      </div>
+
       <div class="disclaimer">گریهٔ همراه با تب، بی‌حالی، استفراغ مکرر، تنفس تند یا ناله‌ای نیاز به ارزیابی فوری پزشکی دارد.</div>
     </section>
 
@@ -320,41 +363,44 @@
       </div>
     </section>
 
-    <!-- ================= GUIDE (doctor) ================= -->
+    <!-- ================= ASSISTANT (chat) ================= -->
     <section id="view-doctor" class="view">
-      <div class="card">
-        <div class="card-title"><span class="em">🩺</span> راهنمای والدین</div>
-        <div class="card-sub">پاسخ‌های مبتنی بر منابع معتبر. یکی از موضوعات را انتخاب کنید.</div>
-        <div class="chipset" id="topicChips">
-          <label><input type="radio" name="topic" value="fever"><span>🌡️ تب</span></label>
-          <label><input type="radio" name="topic" value="feeding"><span>🍼 تغذیه</span></label>
-          <label><input type="radio" name="topic" value="colic"><span>😖 کولیک</span></label>
-          <label><input type="radio" name="topic" value="jaundice"><span>👁️ زردی</span></label>
-          <label><input type="radio" name="topic" value="sleep"><span>💤 خواب</span></label>
-          <label><input type="radio" name="topic" value="diaper"><span>🧷 پوشک</span></label>
-          <label><input type="radio" name="topic" value="milestones"><span>🎯 تکامل</span></label>
-          <label><input type="radio" name="topic" value="emergency"><span>🚨 اورژانس</span></label>
+      <div class="card chat-card">
+        <div class="chat-head">
+          <div class="chat-avatar">🩺</div>
+          <div>
+            <b>دستیار نی‌نی‌یار</b>
+            <span id="chatStatus">آنلاین • به داده‌های همین اپ دسترسی دارد</span>
+          </div>
         </div>
-        <div id="topicBody" class="mt"></div>
-      </div>
-      <div class="card">
-        <div class="card-title"><span class="em">🔍</span> جستجو در راهنما</div>
-        <div class="row">
-          <input class="input" id="guideSearch" placeholder="مثلاً: آروغ" onkeydown="if(event.key==='Enter') Guide.search()" style="flex:1;margin-bottom:0">
-          <button class="btn" onclick="Guide.search()">بگرد</button>
+        <div class="chat-log" id="chatLog"></div>
+        <div class="chat-chips" id="chatChips"></div>
+        <div class="chat-input-row">
+          <input id="chatInput" class="chat-input" placeholder="مثلاً: وزن ۸ کیلو داره، خوبه؟" autocomplete="off"
+                 onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();Chat.send();}">
+          <button class="chat-send" onclick="Chat.send()" aria-label="ارسال">➤</button>
         </div>
-        <div id="guideResults" class="mt"></div>
       </div>
-      <div class="disclaimer"><b>توجه:</b> این اپ اطلاعات آموزشی ارائه می‌دهد و جایگزین معاینه پزشک نیست. در موارد اورژانسی با ۱۱۵ یا پزشک خود تماس بگیرید.</div>
+      <div class="card tight">
+        <div class="row" style="gap:8px;flex-wrap:wrap">
+          <button class="btn sm soft" onclick="Chat.quick('وضعیت رشد چطوره؟')">📈 رشد</button>
+          <button class="btn sm soft" onclick="Chat.quick('واکسن بعدی کیه؟')">💉 واکسن</button>
+          <button class="btn sm soft" onclick="Chat.quick('زردی داره')">👁️ زردی</button>
+          <button class="btn sm soft" onclick="Chat.quick('گریه می‌کنه')">😭 گریه</button>
+          <button class="btn sm soft" onclick="Chat.quick('خوابش چطوره؟')">💤 خواب</button>
+        </div>
+      </div>
+      <div class="disclaimer"><b>توجه:</b> دستیار از داده‌های همین اپ و راهنماهای عمومی استفاده می‌کند و جایگزین پزشک نیست. در اورژانس با ۱۱۵ تماس بگیرید.</div>
     </section>
 
-  </main>
+    </main>
 
   <nav class="bottom-nav" id="bottomNav">
     <button class="nav-btn active" data-view="home" onclick="App.go('home')"><span class="ni">🏠</span>خانه</button>
     <button class="nav-btn" data-view="growth" onclick="App.go('growth')"><span class="ni">📈</span>رشد</button>
     <button class="nav-btn" data-view="vaccine" onclick="App.go('vaccine')"><span class="ni">💉</span>واکسن</button>
     <button class="nav-btn" data-view="sleep" onclick="App.go('sleep')"><span class="ni">💤</span>خواب</button>
+    <button class="nav-btn" data-view="doctor" onclick="App.go('doctor')"><span class="ni">💬</span>چت</button>
     <button class="nav-btn" data-view="profile" onclick="App.openProfile()"><span class="ni">👤</span>پروفایل</button>
   </nav>
 </div>
@@ -519,7 +565,7 @@
     <div class="grid-2">
       <button class="btn soft" onclick="App.closeModal('modal-profile');App.go('growth')">📈 نمودار رشد</button>
       <button class="btn soft" onclick="App.closeModal('modal-profile');App.go('vaccine')">💉 واکسن‌ها</button>
-      <button class="btn ghost" onclick="App.closeModal('modal-profile');App.go('guide')">🩺 راهنما</button>
+      <button class="btn ghost" onclick="App.closeModal('modal-profile');App.go('doctor')">💬 چت با دستیار</button>
       <button class="btn danger" onclick="App.resetData()">🗑️ پاک‌کردن داده‌ها</button>
     </div>
     <div class="hint" style="text-align:center;margin-top:12px">نی‌نی‌یار نسخه ۲ • همه چیز آفلاین و روی دستگاه شما</div>
@@ -529,6 +575,9 @@
 <script src="assets/who-data.js"></script>
 <script src="assets/aap2022.js"></script>
 <script src="js/jalali.js"></script>
+<script src="js/camera.js"></script>
+<script src="js/cryaudio.js"></script>
+<script src="js/chat.js"></script>
 <script src="js/who.js"></script>
 <script src="js/vaccines.js"></script>
 <script src="js/sleep.js"></script>

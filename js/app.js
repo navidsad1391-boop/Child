@@ -175,7 +175,7 @@
 
   function onEnter(view) {
     if (view === 'home') renderHome();
-    if (view === 'growth') { Growth.initDates(); Growth.redraw(); Growth.renderList(); Growth.renderZ(); }
+    if (view === 'growth') { Growth.initDates(); Growth.redraw(); Growth.renderList(); Growth.renderZ(); Growth.renderVelocity(); }
     if (view === 'vaccine') Vaccines.render();
     if (view === 'jaundice') { Jaundice.renderZone(); Jaundice.setTab(currentJTab || 'camera', true); }
     if (view === 'cry') { Cry.setTab(currentCTab || 'mic'); }
@@ -676,13 +676,13 @@
       save();
       ['mWeight', 'mHeight', 'mHead'].forEach(id => $(id).value = '');
       toast('ثبت شد');
-      redraw(); renderList(); renderZ(); renderHome();
+      redraw(); renderList(); renderZ(); renderVelocity(); renderHome();
     }
 
     function remove(i) {
       state.measures.splice(i, 1);
       save();
-      redraw(); renderList(); renderZ(); renderHome();
+      redraw(); renderList(); renderZ(); renderVelocity(); renderHome();
     }
 
     function ranges() {
@@ -709,7 +709,7 @@
       const dpr = global.devicePixelRatio || 1;
       const rect = canvas.getBoundingClientRect();
       const W = Math.max(280, Math.round(rect.width || 320));
-      const H = 260;
+      const H = 280;
       canvas.width = Math.round(W * dpr);
       canvas.height = Math.round(H * dpr);
       canvas.style.height = H + 'px';
@@ -721,99 +721,98 @@
       const rng = ranges();
       const mA = rng[0], mB = rng[1];
       const sex = state.child.sex || 'male';
-      const pad = { l: 42, r: 14, t: 16, b: 30 };
+      const pad = { l: 40, r: 16, t: 14, b: 28 };
       const iw = W - pad.l - pad.r;
       const ih = H - pad.t - pad.b;
 
-      /* ---------- منحنی صدک‌ها ---------- */
+      /* ================= ۱) منحنی‌های صدک WHO ================= */
       const curves = {};
-      let yMin = Infinity, yMax = -Infinity;
+      let cLo = Infinity, cHi = -Infinity;
       P.forEach(function (p) {
         const z = WHO.percentileToZ(p);
         curves[p] = [];
-        for (let m = mA; m <= mB + 0.001; m += 0.5) {
+        for (let m = mA; m <= mB + 0.001; m += 0.25) {
           const lms = WHO.lmsAt(ind, sex, m);
           const v = WHO.zToValue(z, lms[0], lms[1], lms[2]);
           if (isFinite(v) && v > 0) {
             curves[p].push([m, v]);
-            if (v < yMin) yMin = v;
-            if (v > yMax) yMax = v;
+            if (v < cLo) cLo = v;
+            if (v > cHi) cHi = v;
           }
         }
       });
+      if (!isFinite(cLo)) { cLo = 0; cHi = 10; }
 
-      const curveLo = yMin, curveHi = yMax;
-
-      /* ---------- نقاط کودک ---------- */
-      const pts = [];
-      const curveSpan0 = (curveHi - curveLo) || 1;
-      state.measures.forEach(function (m) {
+      /* ================= ۲) اندازه‌های کودک =================
+         هیچ اندازه‌ای «پرت» نیست و حذف نمی‌شود. فقط برای تعیین مقیاس،
+         نقاطی که خیلی دور از باند WHO هستند با وزن کمتر در نظر گرفته می‌شوند
+         تا منحنی‌های صدک صاف بمانند (به‌جای حذف کامل نقطه). */
+      const ptsRaw = [];
+      state.measures.forEach(function (m, idx) {
         const age = ageMonthsOn(Jalali.toDate(m.date));
         const v = ind === 'wfa' ? m.weight : ind === 'lhfa' ? m.height : m.head;
-        if (v != null && age !== null && age >= 0) {
-          const pt = { m: age, v: v, date: m.date };
-          // فقط اندازه‌های نزدیک به محدودهٔ طبیعی مقیاس را کشیده می‌کنند؛
-          // مقدار پرت (مثل ۴۰ کیلو برای شیرخوار) به‌صورت نشانگر لبه نمایش داده می‌شود
-          // تا منحنی‌های صدک صاف و خوانا بمانند.
-          pt.outlier = false;
-          if (age >= mA && age <= mB) {
-            // خارج از ۴ انحراف معیار WHO = مقدار مشکوک/پرتی
-            let z = null;
-            try { z = WHO.zScore(ind, sex, v, age).z; } catch (err) { z = null; }
-            const wild = (z !== null && isFinite(z) && Math.abs(z) > 4);
-            if (wild || v < curveLo - curveSpan0 * 0.5 || v > curveHi + curveSpan0 * 0.5) {
-              pt.outlier = true;
-            } else {
-              if (v < yMin) yMin = v;
-              if (v > yMax) yMax = v;
-            }
-          }
-          pts.push(pt);
+        if (v != null && isFinite(v) && v > 0 && age !== null && age >= 0) {
+          let z = null;
+          try { z = WHO.zScore(ind, sex, v, age).z; } catch (e) { z = null; }
+          ptsRaw.push({ m: age, v: v, date: m.date, z: z, idx: idx });
         }
       });
-      if (!isFinite(yMin) || !isFinite(yMax)) { yMin = 0; yMax = 10; }
 
-      /* ---- زوم پویا ----
-         اگر بازهٔ نمایش بزرگ‌تر از سن کودک باشد (مثلاً ۰–۶۰ ماه برای نوزاد ۴ ماهه)
-         و داده‌ها در بخش کوچکی از آن جمع باشند، پنجرهٔ y دور همان داده‌ها جمع می‌شود
-         تا روند واقعی دیده شود. پرت‌ها در تصمیم زوم شرکت نمی‌کنند و با مثلث لبه
-         علامت می‌خورند. اگر داده در کل بازه پخشی باشد، کل باند WHO می‌ماند. */
-      // مقیاس استاندارد: کل باند WHO در بازهٔ نمایش (همان کاری که نمودار کاغذی می‌کند)
-      const lo0 = curveLo, hi0 = curveHi;
+      const inWin = ptsRaw.filter(function (p) { return p.m >= mA && p.m <= mB; });
+      const band = (cHi - cLo) || 1;
 
-      /* گام «زیبا» برای محور y تا برچسب‌ها عددهای گرد باشند (۱، ۲، ۲.۵، ۳، ۵ و …) */
-      const sp0 = (hi0 - lo0) || 1;
-      const pd0 = [lo0 - sp0 * 0.05, hi0 + sp0 * 0.05];
-      const span0 = pd0[1] - pd0[0];
-      const rawStep = span0 / 4;
-      const pow = Math.pow(10, Math.floor(Math.log10(rawStep)));
-      const cands = [1, 2, 2.5, 3, 4, 5, 10].map(function (k) { return k * pow; });
-      // نزدیک‌ترین گام «زیبا» به مقدار خام (نه اولی که بزرگ‌تر است)
-      let step = cands[0], bestD = Infinity;
-      cands.forEach(function (c) {
-        const d = Math.abs(c - rawStep);
-        if (d < bestD - 1e-9) { bestD = d; step = c; }
+      /* مقیاس y: همیشه کل باند صدک‌های WHO (مثل نمودار کاغذی).
+         اندازه‌های بیرون باند مقیاس را نمی‌کشند تا منحنی‌ها صاف بمانند؛
+         همان‌ها با نقطه + فلش لبه نمایش داده می‌شوند و با لمس مقدار دقیق را می‌دهند. */
+      let yLo = cLo, yHi = cHi;
+
+      /* گام «زیبا» برای محور y — حاشیه کم، بدون چسبیدن به صفر */
+      const padY = (yHi - yLo) * 0.06;
+      yLo = yLo - padY;
+      yHi = yHi + padY;
+      /* انتخاب گام: گامی که کمترین فضای خالی (padding) را بدهد و ۳ تا ۶ خط بدهد.
+         این‌طوری باند WHO همیشه خوب پر می‌شود و محور از ۰ بی‌دلیل شروع نمی‌شود. */
+      const p10 = Math.pow(10, Math.floor(Math.log10((yHi - yLo) / 4)));
+      const cands = [];
+      [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10].forEach(function (k) {
+        const c = k * p10;
+        if (ind !== 'wfa') { if (c >= 1 && Math.abs(c - Math.round(c)) < 1e-9) cands.push(c); }
+        else cands.push(c);
       });
-      if (ind !== 'wfa') step = Math.max(1, Math.round(step));
-      yMin = Math.max(0, Math.floor(pd0[0] / step) * step);
-      yMax = Math.ceil(pd0[1] / step) * step;
-      const ySteps = Math.max(2, Math.round((yMax - yMin) / step));
-      chartState = { ind: ind, mA: mA, mB: mB, yMin: yMin, yMax: yMax };
+      let step = cands[0], bestScore = Infinity;
+      cands.forEach(function (c) {
+        const lo = Math.floor(yLo / c) * c;
+        const hi = Math.ceil(yHi / c) * c;
+        const n = (hi - lo) / c;
+        if (n < 4 || n > 8) return;            // خیلی درشت یا خیلی ریز نباشد
+        const waste = (hi - lo) - (yHi - yLo); // فضای خالی
+        const score = waste / (yHi - yLo);
+        if (score < bestScore - 1e-9) { bestScore = score; step = c; }
+      });
+      let yMin = Math.floor(yLo / step) * step;
+      let yMax = Math.ceil(yHi / step) * step;
+      // اگر پایین نزدیک صفر شد (کمتر از یک‌چهارم گام)، همان صفر را نشان بده
+      if (yMin < 0 || yMin < step * 0.25) yMin = Math.max(0, yMin);
+      if (yMin < 0) yMin = 0;
+      const nSteps = Math.max(2, Math.round((yMax - yMin) / step));
+
+      chartState = { ind: ind, mA: mA, mB: mB, yMin: yMin, yMax: yMax, step: step };
 
       const X = function (m) { return pad.l + iw - ((m - mA) / (mB - mA)) * iw; };  // RTL
       const Y = function (v) { return pad.t + ih - ((v - yMin) / (yMax - yMin)) * ih; };
 
-      /* ---------- شبکه ---------- */
-      ctx.strokeStyle = '#eef2f9'; ctx.lineWidth = 1;
+      /* ================= ۳) شبکه و محورها ================= */
+      ctx.strokeStyle = '#eef2f9';
+      ctx.lineWidth = 1;
       ctx.font = '400 9.5px Vazirmatn, sans-serif';
-      for (let i = 0; i <= ySteps; i++) {
+      for (let i = 0; i <= nSteps; i++) {
         const v = yMin + step * i;
         const y = Math.round(Y(v)) + 0.5;
         ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(W - pad.r, y); ctx.stroke();
         ctx.fillStyle = '#94a3b8';
         ctx.textAlign = 'left';
         const lbl = (step % 1 === 0) ? String(Math.round(v)) : v.toFixed(1);
-        ctx.fillText(fa(lbl), 5, y + 3);
+        ctx.fillText(fa(lbl), 4, y + 3);
       }
 
       const xTicks = (mB <= 12) ? [0, 3, 6, 9, 12]
@@ -825,105 +824,133 @@
         const x = Math.round(X(t)) + 0.5;
         ctx.beginPath(); ctx.moveTo(x, pad.t); ctx.lineTo(x, pad.t + ih); ctx.stroke();
         ctx.fillStyle = '#94a3b8';
-        ctx.fillText(fa(t), x, H - 10);
+        ctx.fillText(fa(t), x, H - 9);
       });
-
-      /* ---------- برچسب محورها ---------- */
       ctx.fillStyle = '#94a3b8';
       ctx.textAlign = 'right';
-      ctx.fillText('ماه', W - pad.r, H - 10);
-      const unit = ind === 'wfa' ? 'kg' : 'cm';
+      ctx.fillText('ماه', W - pad.r, H - 9);
       ctx.textAlign = 'left';
-      ctx.fillText(unit, 5, pad.t - 4);
+      ctx.fillText(ind === 'wfa' ? 'kg' : 'cm', 4, pad.t - 3);
 
-      /* ---------- منحنی صدک‌ها ---------- */
+      /* ================= ۴) کشیدن منحنی‌های صدک ================= */
       P.forEach(function (p) {
         const c = curves[p];
-        if (!c.length) return;
+        if (!c || !c.length) return;
         ctx.beginPath();
         c.forEach(function (pt, i) {
           const x = X(pt[0]), y = Y(pt[1]);
           if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
         });
         ctx.strokeStyle = COLORS[p];
-        ctx.lineWidth = p === 50 ? 2.6 : 1.3;
-        if (p !== 50) ctx.globalAlpha = 0.9;
+        ctx.lineWidth = p === 50 ? 2.8 : 1.4;
+        ctx.globalAlpha = p === 50 ? 1 : 0.92;
         ctx.stroke();
         ctx.globalAlpha = 1;
-
-        // برچسب صدک در ابتدای منحنی (سمت راست = سن کم)
-        const first = c[0];
-        ctx.fillStyle = COLORS[p];
-        ctx.font = '700 9px Vazirmatn, sans-serif';
-        ctx.textAlign = 'left';
-        const lx = X(first[0]) + 3;
-        const ly = Y(first[1]) - 3;
-        if (ly > pad.t + 4) ctx.fillText('P' + fa(p), lx, ly);
       });
 
-      /* ---------- نقاط کودک ---------- */
-      hit = [];
-      if (pts.length) {
-        ctx.strokeStyle = 'rgba(15,23,42,.45)';
-        ctx.lineWidth = 1.6;
-        ctx.beginPath();
-        let started = false;
-        pts.forEach(function (pt) {
-          if (pt.m < mA || pt.m > mB) return;
-          const x = X(pt.m), y = Y(pt.v);
-          if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
-        });
-        ctx.stroke();
+      /* برچسب صدک‌ها سمت راست (سن کم) */
+      P.forEach(function (p) {
+        const c = curves[p];
+        if (!c || !c.length) return;
+        const f = c[0];
+        ctx.fillStyle = COLORS[p];
+        ctx.font = '700 8.5px Vazirmatn, sans-serif';
+        ctx.textAlign = 'left';
+        ctx.fillText('P' + fa(p), X(f[0]) + 2, Y(f[1]) + 3);
+      });
 
-        let outliers = 0;
-        pts.forEach(function (pt) {
-          if (pt.m < mA || pt.m > mB) return;
-          const x = X(pt.m);
-          let y = Y(pt.v);
-          if (pt.outlier) {
-            outliers++;
-            y = pt.v > curveHi ? pad.t + 8 : pad.t + ih - 8;   // چسبیده به لبه
-            // مثلث هشدار
-            ctx.beginPath();
-            ctx.moveTo(x, y - 7); ctx.lineTo(x + 7, y + 5); ctx.lineTo(x - 7, y + 5); ctx.closePath();
-            ctx.fillStyle = '#f59e0b'; ctx.fill();
-            ctx.lineWidth = 2; ctx.strokeStyle = '#fff'; ctx.stroke();
-            hit.push({ x: x, y: y, pt: pt });
-            return;
-          }
-          const isSel = hit.length === selected;
-          if (isSel) {
-            ctx.beginPath();
-            ctx.arc(x, y, 10, 0, Math.PI * 2);
-            ctx.fillStyle = 'rgba(37,99,235,.16)'; ctx.fill();
-          }
-          ctx.beginPath();
-          ctx.arc(x, y, isSel ? 7 : 5.5, 0, Math.PI * 2);
-          ctx.fillStyle = isSel ? '#2563eb' : '#0f172a'; ctx.fill();
-          ctx.lineWidth = 2.5; ctx.strokeStyle = '#fff'; ctx.stroke();
-          hit.push({ x: x, y: y, pt: pt });
+      /* ================= ۵) خط رشد کودک =================
+         خط پیوسته از همهٔ اندازه‌ها در بازهٔ نمایش (حتی بیرون از باند) */
+      const inRange = ptsRaw.filter(function (p) { return p.m >= mA && p.m <= mB; })
+        .sort(function (a, b) { return a.m - b.m; });
+
+      if (inRange.length >= 2) {
+        ctx.beginPath();
+        inRange.forEach(function (p, i) {
+          // نقطهٔ بیرون از محدودهٔ y را به لبه بچسبان تا خط قطع نشود
+          const y = Math.max(pad.t + 1, Math.min(pad.t + ih - 1, Y(p.v)));
+          const x = X(p.m);
+          if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
         });
-        const warn = $('gOutlier');
-        if (warn) {
-          warn.textContent = outliers
-            ? '⚠️ ' + fa(outliers) + ' اندازه خارج از طیف صدک‌های WHO است (با مثلث نارنجی نشان داده شد).'
-            : '';
-          warn.style.display = outliers ? 'block' : 'none';
-        }
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 2.4;
+        ctx.lineJoin = 'round';
+        ctx.lineCap = 'round';
+        ctx.stroke();
+        // halo روشن زیر خط برای خوانایی روی منحنی‌ها
+        ctx.globalCompositeOperation = 'destination-over';
+        ctx.strokeStyle = 'rgba(255,255,255,.9)';
+        ctx.lineWidth = 5;
+        ctx.stroke();
+        ctx.globalCompositeOperation = 'source-over';
       }
 
-      /* ---------- اگر داده‌ای نیست ---------- */
-      if (!pts.length) {
+      /* ================= ۶) نقاط ================= */
+      hit = [];
+      inRange.forEach(function (p) {
+        const x = X(p.m);
+        const yRaw = Y(p.v);
+        const y = Math.max(pad.t + 1, Math.min(pad.t + ih - 1, yRaw));
+        const outside = yRaw < pad.t + 1 || yRaw > pad.t + ih - 1;
+        const isSel = selected === hit.length;
+        const below = p.z !== null && isFinite(p.z) && p.z < -2;
+        const above = p.z !== null && isFinite(p.z) && p.z > 2;
+        const col = below || above ? '#f59e0b' : '#0f172a';
+
+        if (isSel) {
+          ctx.beginPath();
+          ctx.arc(x, y, 11, 0, Math.PI * 2);
+          ctx.fillStyle = 'rgba(37,99,235,.15)';
+          ctx.fill();
+        }
+        ctx.beginPath();
+        ctx.arc(x, y, isSel ? 6.5 : 4.6, 0, Math.PI * 2);
+        ctx.fillStyle = isSel ? '#2563eb' : col;
+        ctx.fill();
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = '#fff';
+        ctx.stroke();
+
+        // فلش کوچک برای نقطه‌ای که از محدودهٔ نمودار بیرون است
+        if (outside) {
+          const up = yRaw < pad.t;
+          ctx.beginPath();
+          if (up) { ctx.moveTo(x, y - 9); ctx.lineTo(x - 4, y - 14); ctx.lineTo(x + 4, y - 14); }
+          else { ctx.moveTo(x, y + 9); ctx.lineTo(x - 4, y + 14); ctx.lineTo(x + 4, y + 14); }
+          ctx.closePath();
+          ctx.fillStyle = col;
+          ctx.fill();
+        }
+        hit.push({ x: x, y: y, pt: p });
+      });
+
+      /* ================= ۷) بدون داده ================= */
+      if (!inRange.length) {
         const label = ind === 'wfa' ? 'وزن' : ind === 'lhfa' ? 'قد' : 'دور سر';
         ctx.fillStyle = '#94a3b8';
         ctx.font = '400 11px Vazirmatn, sans-serif';
         ctx.textAlign = 'center';
         ctx.fillText(state.measures.length
-          ? 'برای «' + label + '» اندازه‌ای ثبت نشده — در فرم پایین وارد کنید'
+          ? 'برای «' + label + '» در این بازه اندازه‌ای نیست'
           : 'هنوز اندازه‌ای ثبت نشده — فرم پایین را پر کنید', W / 2, pad.t + ih / 2);
       }
 
-      // سرنخ برای لمس
+      /* ================= ۸) هشدار بیرون‌بودن ================= */
+      const warn = $('gOutlier');
+      if (warn) {
+        const out = inRange.filter(function (p) {
+          return p.v < yMin || p.v > yMax;
+        });
+        if (out.length) {
+          warn.innerHTML = '⚠️ ' + fa(out.length) + ' اندازه بیرون از محدودهٔ این نمودار است ' +
+            '(با فلش کوچک نشان داده شد) — روی همان نقطه بزنید تا مقدار دقیق را ببینید.';
+          warn.style.display = 'block';
+        } else {
+          warn.style.display = 'none';
+          warn.innerHTML = '';
+        }
+      }
+
       canvas.style.cursor = hit.length ? 'pointer' : 'default';
     }
 
@@ -1108,6 +1135,158 @@
       }
     }
 
+    /* نمودار تمام‌صفحه */
+    let fsMode = false;
+    function toggleFullscreen() {
+      fsMode = !fsMode;
+      const wrap = $('chartWrap');
+      const btn = $('gFsBtn');
+      if (wrap) wrap.classList.toggle('fs', fsMode);
+      if (btn) btn.textContent = fsMode ? '✕ بستن' : '⛶ بزرگ‌تر';
+      document.body.classList.toggle('chart-lock', fsMode);
+      setTimeout(redraw, 60);
+      if (fsMode) toast('برای بستن دوباره بزنید');
+    }
+
+    /* ذخیرهٔ نمودار به‌صورت تصویر */
+    function exportImage() {
+      const cv = $('growthCanvas');
+      if (!cv) return;
+      try {
+        cv.toBlob(function (blob) {
+          if (!blob) return toast('ساخت تصویر ناموفق بود');
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          const t = Jalali.today();
+          a.href = url;
+          a.download = 'نمودار-رشد-' + fa(t.jy) + '-' + fa(t.jm) + '-' + fa(t.jd) + '.png';
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+          toast('🖼️ تصویر ذخیره شد');
+        }, 'image/png');
+      } catch (e) {
+        toast('ذخیرهٔ تصویر پشتیبانی نمی‌شود');
+      }
+    }
+
+    /* جدول داده‌ها به‌جای نمودار */
+    let tblMode = false;
+    function toggleTable() {
+      tblMode = !tblMode;
+      const el = $('growthTable');
+      const btn = $('gTblBtn');
+      if (btn) btn.textContent = tblMode ? '📈 نمودار' : '📋 جدول';
+      if (!el) return;
+      if (!tblMode) { el.style.display = 'none'; return; }
+      el.style.display = 'block';
+      const ind = $('gIndicator').value;
+      const sex = state.child.sex || 'male';
+      const rows = state.measures.slice().reverse().map(function (m) {
+        const age = ageMonthsOn(Jalali.toDate(m.date));
+        const v = ind === 'wfa' ? m.weight : ind === 'lhfa' ? m.height : m.head;
+        if (v == null) return '';
+        let z = null;
+        try { z = WHO.zScore(ind, sex, v, age).z; } catch (e) {}
+        const cls = z == null ? { label: '—', tone: 'warn' } : WHO.classify(z);
+        const pct = z == null ? '—' : fa(Math.round(WHO.zToPercentile(z)));
+        const col = cls.tone === 'ok' ? '#16a34a' : cls.tone === 'warn' ? '#f59e0b' : '#dc2626';
+        return '<tr><td>' + Jalali.format(m.date) + '</td>' +
+          '<td>' + fa(age.toFixed(1)) + '</td>' +
+          '<td>' + fa(v.toFixed(ind === 'wfa' ? 2 : 1)) + '</td>' +
+          '<td>' + (z == null ? '—' : fa(z.toFixed(2))) + '</td>' +
+          '<td>' + pct + '</td>' +
+          '<td style="color:' + col + ';font-weight:700">' + cls.label + '</td></tr>';
+      }).join('');
+      el.innerHTML = '<table class="gtable"><thead><tr>' +
+        '<th>تاریخ</th><th>سن (ماه)</th><th>مقدار</th><th>z</th><th>صدک</th><th>وضعیت</th>' +
+        '</tr></thead><tbody>' + (rows || '<tr><td colspan="6">داده‌ای نیست</td></tr>') + '</tbody></table>';
+    }
+
+    /* ---------- سرعت رشد (velocity) ----------
+       WHO: افزایش وزن طبیعی بر حسب گرم بر کیلو در روز برای هر ماه، و
+       افزایش قد ماهانه. اینجا با نرخ واقعی کودک مقایسه می‌شود. */
+    const VEL_W = { 0: 25, 1: 22, 2: 18, 3: 15, 4: 13, 5: 11, 6: 9.5, 7: 8.5, 8: 7.5, 9: 7, 10: 6.5, 11: 6, 12: 5.5 };
+
+    function renderVelocity() {
+      const el = $('velocityCards');
+      const noteEl = $('velocityNote');
+      if (!el) return;
+      const last = state.measures[state.measures.length - 1];
+      const prev = state.measures[state.measures.length - 2];
+      if (!last || !prev) {
+        el.innerHTML = '<div class="zcell"><div class="k">داده کافی نیست</div><div class="val">—</div>' +
+          '<div class="note">حداقل دو اندازه لازم است</div></div>';
+        if (noteEl) noteEl.innerHTML = 'برای دیدن سرعت رشد، دو اندازهٔ ثبت‌شده با فاصلهٔ زمانی لازم است.';
+        return;
+      }
+      const ageLast = ageMonthsOn(Jalali.toDate(last.date));
+      const agePrev = ageMonthsOn(Jalali.toDate(prev.date));
+      if (ageLast == null || agePrev == null) return;
+      const dm = ageLast - agePrev;
+      const sex = state.child.sex || 'male';
+      const out = [];
+
+      if (last.weight != null && prev.weight != null && dm > 0.02) {
+        const gDay = ((last.weight - prev.weight) * 1000) / (dm * 30.4375);
+        // میانگین طبیعی برای این پنجره سنی
+        let ref = 0, cnt = 0;
+        for (let m = Math.floor(agePrev); m <= Math.ceil(ageLast); m++) {
+          if (VEL_W[m] != null) { ref += VEL_W[m]; cnt++; }
+        }
+        ref = cnt ? ref / cnt : VEL_W[12];
+        const ratio = gDay / ref;
+        let tone = '#16a34a', label = 'طبیعی';
+        if (gDay < 0) { tone = '#dc2626'; label = 'کاهش وزن'; }
+        else if (ratio < 0.6) { tone = '#f59e0b'; label = 'کمتر از انتظار'; }
+        else if (ratio > 1.7) { tone = '#f59e0b'; label = 'سریع‌تر از انتظار'; }
+        out.push('<div class="zcell" style="border-color:' + tone + '30">' +
+          '<div class="k">رشد وزن</div>' +
+          '<div class="val" style="color:' + tone + '">' + (gDay >= 0 ? '+' : '−') + fa(Math.abs(gDay).toFixed(1)) + '</div>' +
+          '<div class="note">گرم در روز • ' + label + '</div>' +
+          '<div class="note" style="color:#94a3b8">انتظار: ' + fa(ref.toFixed(1)) + ' گرم/روز</div></div>');
+      }
+
+      if (last.height != null && prev.height != null && dm > 0.02) {
+        const cmMo = (last.height - prev.height) / dm;
+        const ref = ageLast < 6 ? 3.0 : ageLast < 12 ? 1.8 : ageLast < 24 ? 1.2 : 0.7;
+        let tone = '#16a34a', label = 'طبیعی';
+        if (cmMo < ref * 0.55) { tone = '#f59e0b'; label = 'کندتر از انتظار'; }
+        else if (cmMo > ref * 2.2) { tone = '#f59e0b'; label = 'سریع‌تر از انتظار'; }
+        out.push('<div class="zcell" style="border-color:' + tone + '30">' +
+          '<div class="k">رشد قد</div>' +
+          '<div class="val" style="color:' + tone + '">' + (cmMo >= 0 ? '+' : '−') + fa(Math.abs(cmMo).toFixed(2)) + '</div>' +
+          '<div class="note">سانتی‌متر در ماه • ' + label + '</div>' +
+          '<div class="note" style="color:#94a3b8">انتظار: ' + fa(ref.toFixed(1)) + ' cm/ماه</div></div>');
+      }
+
+      // تغییر z-score بین دو اندازه (مهم‌ترین شاخص «افتادن از منحنی»)
+      if (last.weight != null && prev.weight != null) {
+        const z1 = WHO.zScore('wfa', sex, prev.weight, agePrev).z;
+        const z2 = WHO.zScore('wfa', sex, last.weight, ageLast).z;
+        const dz = z2 - z1;
+        if (isFinite(dz)) {
+          const tone = dz < -0.5 ? '#f59e0b' : dz > 0.5 ? '#0ea5e9' : '#16a34a';
+          out.push('<div class="zcell" style="border-color:' + tone + '30">' +
+            '<div class="k">تغییر z وزن</div>' +
+            '<div class="val" style="color:' + tone + '">' + (dz >= 0 ? '+' : '−') + fa(Math.abs(dz).toFixed(2)) + '</div>' +
+            '<div class="note">' + (dz < -0.5 ? 'افت از منحنی — بررسی تغذیه' : dz > 0.5 ? 'صعود از منحنی' : 'مسیر پایدار') + '</div>' +
+            '<div class="note" style="color:#94a3b8">بین ' + fa(agePrev.toFixed(1)) + ' تا ' + fa(ageLast.toFixed(1)) + ' ماه</div></div>');
+        }
+      }
+
+      el.innerHTML = out.length ? out.join('') :
+        '<div class="zcell"><div class="k">داده کافی نیست</div><div class="val">—</div><div class="note">وزن یا قد لازم است</div></div>';
+
+      if (noteEl) {
+        const tips = [];
+        if (out.length) tips.push('سرعت رشد نسبت به یک عدد تنها، تصویر دقیق‌تری از سلامت کودک می‌دهد.');
+        tips.push('افت بیش از ۰.۵ واحد z بین دو اندازه را با پزشک مطرح کنید.');
+        noteEl.innerHTML = tips.map(function (t) { return '<div>' + t + '</div>'; }).join('');
+      }
+    }
+
     /* مقایسه با اندازه قبلی: سرعت رشد */
     function compareToPrevious(last, field, ind, sex, ageNow) {
       const prevList = state.measures.filter(m => m !== last && m[field] != null && Jalali.toJDN(m.date) < Jalali.toJDN(last.date));
@@ -1125,7 +1304,7 @@
       return 'روند: ' + sign + dShown.replace('-', '') + ' ' + unit + ' در ' + fa(dm.toFixed(1)) + ' ماه (≈ ' + perMonth + ' ' + unit + ' در ماه)';
     }
 
-    return { add, remove, redraw, renderList, renderZ, initDates, bindTap, clearPick, switchIndicator, switchRange, get selected() { return selected; }, get hit() { return hit; }, get chartState() { return chartState; } };
+    return { add, remove, redraw, renderList, renderZ, renderVelocity, initDates, bindTap, clearPick, switchIndicator, switchRange, toggleFullscreen, exportImage, toggleTable, get selected() { return selected; }, get hit() { return hit; }, get chartState() { return chartState; } };
   })();
 
   /* ---------- Vaccines module ---------- */

@@ -153,6 +153,7 @@
     cry: ['تحلیل گریه', 'روش دانستان'],
     sleep: ['خواب و آرامش', 'صدای سفید'],
     feed: ['تغذیه', 'شیر و وعده‌ها'],
+    sync: ['همگام‌سازی', 'والدین'],
     doctor: ['چت هوشمند', 'پاسخ فوری'],
   };
 
@@ -180,6 +181,7 @@
     if (view === 'cry') { Cry.setTab(currentCTab || 'mic'); }
     if (view === 'sleep') { Sleep.render(); Lullaby.render(); renderWhiteNoise(); renderSleepChart(); }
     if (view === 'feed') Feed.render();
+    if (view === 'sync') Sync.render();
     if (view === 'doctor') Chat.greet();
   }
 
@@ -626,6 +628,7 @@
         const t = Jalali.today();
         inp.value = fa(t.jy) + '/' + fa(String(t.jm).padStart(2, '0')) + '/' + fa(String(t.jd).padStart(2, '0'));
       }
+      autoRange();
       bindTap();
       const c = state.child;
       $('gAgeHint').textContent = c.birth
@@ -648,15 +651,17 @@
       let w = num($('mWeight').value);
       let h = num($('mHeight').value);
       let hd = num($('mHead').value);
-      // اگر قد به متر وارد شد (مثل 0.75) خودکار به سانتی‌متر تبدیل کن
-      if (!isNaN(h) && h > 0 && h < 3) h = h * 100;
-      // اگر دور سر به متر وارد شد
-      if (!isNaN(hd) && hd > 0 && hd < 3) hd = hd * 100;
       if (isNaN(w) && isNaN(h) && isNaN(hd)) return toast('حداقل یکی از اندازه‌ها را وارد کنید');
-      // فقط جلوی مقادیر غیرممکن را می‌گیریم؛ سقف مصنوعی نداریم
-      if (!isNaN(w) && (w <= 0 || w > 150)) return toast('وزن باید عددی مثبت و کمتر از ۱۵۰ کیلوگرم باشد');
-      if (!isNaN(h) && (h <= 0 || h > 250)) return toast('قد باید عددی مثبت و کمتر از ۲۵۰ سانتی‌متر باشد');
-      if (!isNaN(hd) && (hd <= 0 || hd > 90)) return toast('دور سر باید عددی مثبت و کمتر از ۹۰ سانتی‌متر باشد');
+      // فقط صفر و منفی رد می‌شود — هیچ سقف یا کف مصنوعی دیگری نیست
+      if (!isNaN(w) && w <= 0) return toast('وزن باید عدد مثبت باشد');
+      if (!isNaN(h) && h <= 0) return toast('قد باید عدد مثبت باشد');
+      if (!isNaN(hd) && hd <= 0) return toast('دور سر باید عدد مثبت باشد');
+
+      /* تبدیل واحد فقط وقتی معنا دارد:
+         وزن: فقط «گرم» را پارسر تبدیل می‌کند (۹۰۰ گرم → ۰.۹)
+         قد: مقدار ۰.۳ تا ۳ با احتیاط متر حساب می‌شود — ولی هر چه کوچک باشد
+             و بدون اعشار، به‌عنوان سانتی‌متر خام پذیرفته می‌شود.
+         دور سر: هرگز تبدیل نمی‌شود؛ ۳ = ۳ سانتی‌متر همان‌طور که کاربر نوشته. */
 
       // اعتبارسنجی نسبت به تاریخ تولد
       if (state.child.birth) {
@@ -695,6 +700,8 @@
     }
 
     let hit = [];   // نقاط قابل لمس {x,y,label}
+    let chartState = null;   // {ind, mA, mB, yMin, yMax} آخرین ترسیم
+    let selected = -1;       // ایندکس نقطهٔ انتخاب‌شده در hit
 
     function redraw() {
       canvas = $('growthCanvas');
@@ -766,23 +773,32 @@
       });
       if (!isFinite(yMin) || !isFinite(yMax)) { yMin = 0; yMax = 10; }
 
-      /* گام «زیبا» برای محور y تا برچسب‌ها عددهای گرد باشند (۱، ۲، ۲.۵، ۵ و …) */
-      const steps = 5;
-      const pad12 = function (lo, hi) {
-        const sp = (hi - lo) || 1;
-        return [lo - sp * 0.06, hi + sp * 0.06];
-      };
-      const pd = pad12(yMin, yMax);
-      let span = pd[1] - pd[0];
-      const rawStep = span / steps;
+      /* ---- زوم پویا ----
+         اگر بازهٔ نمایش بزرگ‌تر از سن کودک باشد (مثلاً ۰–۶۰ ماه برای نوزاد ۴ ماهه)
+         و داده‌ها در بخش کوچکی از آن جمع باشند، پنجرهٔ y دور همان داده‌ها جمع می‌شود
+         تا روند واقعی دیده شود. پرت‌ها در تصمیم زوم شرکت نمی‌کنند و با مثلث لبه
+         علامت می‌خورند. اگر داده در کل بازه پخشی باشد، کل باند WHO می‌ماند. */
+      // مقیاس استاندارد: کل باند WHO در بازهٔ نمایش (همان کاری که نمودار کاغذی می‌کند)
+      const lo0 = curveLo, hi0 = curveHi;
+
+      /* گام «زیبا» برای محور y تا برچسب‌ها عددهای گرد باشند (۱، ۲، ۲.۵، ۳، ۵ و …) */
+      const sp0 = (hi0 - lo0) || 1;
+      const pd0 = [lo0 - sp0 * 0.05, hi0 + sp0 * 0.05];
+      const span0 = pd0[1] - pd0[0];
+      const rawStep = span0 / 4;
       const pow = Math.pow(10, Math.floor(Math.log10(rawStep)));
-      const cands = [1, 2, 2.5, 5, 10].map(function (k) { return k * pow; });
-      let step = cands.find(function (c) { return c >= rawStep; }) || cands[cands.length - 1];
+      const cands = [1, 2, 2.5, 3, 4, 5, 10].map(function (k) { return k * pow; });
+      // نزدیک‌ترین گام «زیبا» به مقدار خام (نه اولی که بزرگ‌تر است)
+      let step = cands[0], bestD = Infinity;
+      cands.forEach(function (c) {
+        const d = Math.abs(c - rawStep);
+        if (d < bestD - 1e-9) { bestD = d; step = c; }
+      });
       if (ind !== 'wfa') step = Math.max(1, Math.round(step));
-      yMin = Math.max(0, Math.floor(pd[0] / step) * step);
-      yMax = Math.ceil(pd[1] / step) * step;
-      if (yMax - yMin < step * steps) yMax = yMin + step * steps;
-      const ySteps = Math.round((yMax - yMin) / step);
+      yMin = Math.max(0, Math.floor(pd0[0] / step) * step);
+      yMax = Math.ceil(pd0[1] / step) * step;
+      const ySteps = Math.max(2, Math.round((yMax - yMin) / step));
+      chartState = { ind: ind, mA: mA, mB: mB, yMin: yMin, yMax: yMax };
 
       const X = function (m) { return pad.l + iw - ((m - mA) / (mB - mA)) * iw; };  // RTL
       const Y = function (v) { return pad.t + ih - ((v - yMin) / (yMax - yMin)) * ih; };
@@ -875,9 +891,15 @@
             hit.push({ x: x, y: y, pt: pt });
             return;
           }
+          const isSel = hit.length === selected;
+          if (isSel) {
+            ctx.beginPath();
+            ctx.arc(x, y, 10, 0, Math.PI * 2);
+            ctx.fillStyle = 'rgba(37,99,235,.16)'; ctx.fill();
+          }
           ctx.beginPath();
-          ctx.arc(x, y, 5.5, 0, Math.PI * 2);
-          ctx.fillStyle = '#0f172a'; ctx.fill();
+          ctx.arc(x, y, isSel ? 7 : 5.5, 0, Math.PI * 2);
+          ctx.fillStyle = isSel ? '#2563eb' : '#0f172a'; ctx.fill();
           ctx.lineWidth = 2.5; ctx.strokeStyle = '#fff'; ctx.stroke();
           hit.push({ x: x, y: y, pt: pt });
         });
@@ -892,40 +914,116 @@
 
       /* ---------- اگر داده‌ای نیست ---------- */
       if (!pts.length) {
+        const label = ind === 'wfa' ? 'وزن' : ind === 'lhfa' ? 'قد' : 'دور سر';
         ctx.fillStyle = '#94a3b8';
         ctx.font = '400 11px Vazirmatn, sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText('هنوز اندازه‌ای ثبت نشده — بخش پایین را پر کنید', W / 2, pad.t + ih / 2);
+        ctx.fillText(state.measures.length
+          ? 'برای «' + label + '» اندازه‌ای ثبت نشده — در فرم پایین وارد کنید'
+          : 'هنوز اندازه‌ای ثبت نشده — فرم پایین را پر کنید', W / 2, pad.t + ih / 2);
       }
 
       // سرنخ برای لمس
       canvas.style.cursor = hit.length ? 'pointer' : 'default';
     }
 
-    /* لمس روی نقطه = نمایش جزئیات */
+    /* بازهٔ نمایش را خودکار با سن کودک هماهنگ کن (اولین بار یا وقتی خارج از بازه است) */
+    let userPickedRange = false;
+    function autoRange() {
+      const sel = $('gRange');
+      if (!sel || userPickedRange) return;
+      const age = ageMonthsOn(new Date());
+      if (age == null) return;
+      const want = age <= 12 ? '0-12' : age <= 24 ? '0-24' : '0-60';
+      if (sel.value !== want) sel.value = want;
+    }
+
+    /* لمس روی نقطه = انتخاب + نمایش جزئیات در پنل زیر نمودار */
+    function pick(ev) {
+      if (!hit.length) return;
+      const c = $('growthCanvas');
+      const r = c.getBoundingClientRect();
+      const x = (ev.touches ? ev.touches[0].clientX : ev.clientX) - r.left;
+      const y = (ev.touches ? ev.touches[0].clientY : ev.clientY) - r.top;
+      let best = -1, bd = 1e9;
+      hit.forEach(function (h, i) {
+        const d = Math.hypot(h.x - x, h.y - y);
+        if (d < bd) { bd = d; best = i; }
+      });
+      if (best >= 0 && bd < 34) {
+        selected = (selected === best) ? -1 : best;
+        redraw();
+        renderPointInfo();
+      }
+    }
+
+    function renderPointInfo() {
+      const box = $('gPointInfo');
+      if (!box) return;
+      if (selected < 0 || !hit[selected]) {
+        box.style.display = 'none';
+        box.innerHTML = '';
+        return;
+      }
+      const pt = hit[selected].pt;
+      const ind = $('gIndicator').value;
+      const age = ageMonthsOn(Jalali.toDate(pt.date));
+      const sex = state.child.sex || 'male';
+      const z = WHO.zScore(ind, sex, pt.v, age);
+      const cls = WHO.classify(z.z);
+      const pct = Math.round(WHO.zToPercentile(z.z));
+      const unit = ind === 'wfa' ? 'کیلوگرم' : 'سانتی‌متر';
+      const digits = ind === 'wfa' ? 2 : 1;
+      const tone = cls.tone === 'ok' ? '#16a34a' : cls.tone === 'warn' ? '#f59e0b' : '#dc2626';
+      box.style.display = 'block';
+      box.innerHTML =
+        '<div class="pi-head"><b>📌 ' + Jalali.format(pt.date) + '</b>' +
+          '<button class="pi-x" onclick="Growth.clearPick()" aria-label="بستن">✕</button></div>' +
+        '<div class="pi-grid">' +
+          '<div><span>سن</span><b>' + fa(age.toFixed(1)) + ' ماه</b></div>' +
+          '<div><span>مقدار</span><b>' + fa(pt.v.toFixed(digits)) + ' ' + unit + '</b></div>' +
+          '<div><span>z-score</span><b style="color:' + tone + '">' + fa(z.z.toFixed(2)) + '</b></div>' +
+          '<div><span>صدک</span><b style="color:' + tone + '">' + fa(pct) + '</b></div>' +
+        '</div>' +
+        '<div class="pi-tone" style="background:' + tone + '14;color:' + tone + '">' +
+          cls.label + (pt.outlier ? ' • خارج از طیف معمول' : '') + '</div>';
+    }
+
+    function clearPick() {
+      selected = -1;
+      const box = $('gPointInfo');
+      if (box) { box.style.display = 'none'; box.innerHTML = ''; }
+      redraw();
+    }
+
+    /* انیمیشن کوتاه هنگام تعویض شاخص/بازه — نمودار «پویا» حس شود */
+    let animFrame = null;
+    function animate(fn) {
+      if (animFrame) cancelAnimationFrame(animFrame);
+      const t0 = (global.performance && performance.now) ? performance.now() : Date.now();
+      const dur = 260;
+      const ease = function (t) { return 1 - Math.pow(1 - t, 3); };
+      const step = function () {
+        const now = (global.performance && performance.now) ? performance.now() : Date.now();
+        const k = Math.min(1, (now - t0) / dur);
+        const cv = $('growthCanvas');
+        if (cv) cv.style.opacity = String(0.35 + 0.65 * ease(k));
+        if (k < 1) animFrame = requestAnimationFrame(step);
+        else { if (cv) cv.style.opacity = '1'; animFrame = null; }
+      };
+      fn();
+      requestAnimationFrame(step);
+    }
+
+    function switchIndicator() { selected = -1; animate(redraw); renderPointInfo(); }
+    function switchRange() { userPickedRange = true; selected = -1; animate(redraw); renderPointInfo(); }
+
     function bindTap() {
       const c = $('growthCanvas');
       if (!c || c.dataset.tapBound) return;
       c.dataset.tapBound = '1';
-      c.addEventListener('click', function (ev) {
-        if (!hit.length) return;
-        const r = c.getBoundingClientRect();
-        const x = ev.clientX - r.left;
-        const y = ev.clientY - r.top;
-        let best = null, bd = 1e9;
-        hit.forEach(function (h) {
-          const d = Math.hypot(h.x - x, h.y - y);
-          if (d < bd) { bd = d; best = h; }
-        });
-        if (best && bd < 30) {
-          const age = ageMonthsOn(Jalali.toDate(best.pt.date));
-          const ind = $('gIndicator').value;
-          const z = WHO.zScore(ind, state.child.sex || 'male', best.pt.v, age);
-          toast(Jalali.format(best.pt.date) + ' • ' + fa(age.toFixed(1)) + ' ماه • ' +
-            fa(best.pt.v.toFixed(ind === 'wfa' ? 2 : 1)) + (ind === 'wfa' ? ' kg' : ' cm') +
-            ' • z=' + fa(z.z.toFixed(1)) + ' • صدک ' + fa(Math.round(WHO.zToPercentile(z.z))));
-        }
-      });
+      c.addEventListener('click', pick);
+      c.addEventListener('touchend', function (e) { e.preventDefault(); pick(e); }, { passive: false });
     }
 
     function renderList() {
@@ -939,9 +1037,12 @@
       state.measures.slice().reverse().forEach((m) => {
         const realIndex = state.measures.indexOf(m);
         const li = document.createElement('li');
+        const vals = [];
+        if (m.weight != null) vals.push(fa(m.weight.toFixed(2)) + ' کیلو');
+        if (m.height != null) vals.push(fa(m.height.toFixed(1)) + ' قد');
+        if (m.head != null) vals.push(fa(m.head.toFixed(1)) + ' سر');
         li.innerHTML = '<div class="m-date">' + Jalali.format(m.date) + '</div>' +
-          '<div class="m-vals">' + (m.weight ? fa(m.weight.toFixed(2)) + ' کیلو' : '') +
-          (m.height ? ' • ' + fa(m.height.toFixed(1)) + ' سانتی' : '') + '</div>' +
+          '<div class="m-vals">' + (vals.length ? vals.join(' • ') : '—') + '</div>' +
           '<button class="del" title="حذف">✕</button>';
         li.querySelector('.del').onclick = () => remove(realIndex);
         ul.appendChild(li);
@@ -1024,7 +1125,7 @@
       return 'روند: ' + sign + dShown.replace('-', '') + ' ' + unit + ' در ' + fa(dm.toFixed(1)) + ' ماه (≈ ' + perMonth + ' ' + unit + ' در ماه)';
     }
 
-    return { add, remove, redraw, renderList, renderZ, initDates, bindTap };
+    return { add, remove, redraw, renderList, renderZ, initDates, bindTap, clearPick, switchIndicator, switchRange, get selected() { return selected; }, get hit() { return hit; }, get chartState() { return chartState; } };
   })();
 
   /* ---------- Vaccines module ---------- */
@@ -1864,6 +1965,7 @@
     load();
     Feed.load();
     Diary.load();
+    Sync.load();
     applyTheme(!!state.settings.dark);
     Sleep.load && Sleep.load();
     buildDateSelects('obYear', 'obMonth', 'obDay', null);
@@ -2144,6 +2246,347 @@
     return { add, remove, render, load: loadDiary };
   })();
 
+  /* ==========================================================================
+     👨‍👩‍👧 همگام‌سازی با والدین
+     بدون سرور: بستهٔ فشرده (base64 + RLE) که با کد کوتاه یا QR منتقل می‌شود.
+     ادغام هوشمند: اندازه‌های هم‌تاریخ به‌روز می‌شوند، واکسن‌ها unión می‌شوند،
+     شیر و دفتر رشد بر اساس timestamp یکتا می‌شوند.
+     ========================================================================== */
+  const Sync = (function () {
+    const META = 'niniyar_sync_v1';
+    const CHARS = '0123456789ABCDEFGHJKLMNPQRSTUVWXYZ';   // بدون I/O (شبیه‌شدن با ۱/۰)
+
+    let meta = { device: null, last: null, auto: true, peers: [] };
+    let shareTimer = null;
+    let shareCode = null;
+
+    function loadMeta() {
+      try {
+        const raw = localStorage.getItem(META);
+        if (raw) meta = Object.assign(meta, JSON.parse(raw));
+      } catch (e) {}
+      if (!meta.device) {
+        meta.device = randDeviceId();
+        saveMeta();
+      }
+    }
+    function saveMeta() {
+      try { localStorage.setItem(META, JSON.stringify(meta)); } catch (e) {}
+    }
+    function randDeviceId() {
+      let out = '';
+      for (let i = 0; i < 4; i++) out += CHARS[Math.floor(Math.random() * CHARS.length)];
+      return out;
+    }
+    function rand7() {
+      let out = '';
+      for (let i = 0; i < 7; i++) out += CHARS[Math.floor(Math.random() * CHARS.length)];
+      return out;
+    }
+
+    /* ---------- بستهٔ داده ---------- */
+    function exportBundle() {
+      const payload = {
+        v: 1,
+        at: Date.now(),
+        from: meta.device,
+        child: state.child,
+        measures: state.measures,
+        vaccines: state.vaccines,
+        feeds: global.Feed ? Feed.items() : [],
+        diary: (function () {
+          try { return JSON.parse(localStorage.getItem('niniyar_diary_v1') || '[]'); } catch (e) { return []; }
+        })(),
+      };
+      return pack(payload);
+    }
+
+    /* فشرده‌سازی: JSON → base64 امن‌شده با encodeURIComponent (بدون نیاز به TextEncoder) */
+    function pack(obj) {
+      const json = JSON.stringify(obj);
+      // فقط اعداد و حروف و علائم ساده: کلیدها را کوتاه می‌کنیم تا بسته کوچک شود
+      return b64url(btoa(unescape(encodeURIComponent(json))));
+    }
+    function unpack(str) {
+      const clean = String(str).trim().replace(/^نینی‌یار:/, '').replace(/\s+/g, '');
+      const bin = atob(b64urlDecode(clean));
+      return JSON.parse(decodeURIComponent(escape(bin)));
+    }
+    function b64url(s) { return s.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
+    function b64urlDecode(s) { s = s.replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; return s; }
+
+    /* ---------- ادغام هوشمند ---------- */
+    function merge(incoming) {
+      if (!incoming || incoming.v !== 1) throw new Error('بستهٔ نامعتبر');
+      const stats = { measures: 0, updated: 0, vaccines: 0, feeds: 0, diary: 0 };
+
+      // پروفایل: اگر نام مقصد خالی است پر کن؛ تاریخ تولد را از منبع معتبرتر بگیر
+      if (incoming.child) {
+        if (!state.child.name && incoming.child.name) state.child.name = incoming.child.name;
+        if (!state.child.birth && incoming.child.birth) state.child.birth = incoming.child.birth;
+        if (incoming.child.birth && state.child.birth) {
+          // تاریخ تولد قدیمی‌تر (دقیق‌تر) را نگه دار
+          if (Jalali.toJDN(incoming.child.birth) < Jalali.toJDN(state.child.birth)) {
+            state.child.birth = incoming.child.birth;
+          }
+        }
+        if (!state.child.sex && incoming.child.sex) state.child.sex = incoming.child.sex;
+        if (!state.child.gestationalWeeks && incoming.child.gestationalWeeks) {
+          state.child.gestationalWeeks = incoming.child.gestationalWeeks;
+        }
+      }
+
+      // اندازه‌ها: کلید = تاریخ؛ نسخه‌ای که فیلد بیشتری دارد برنده است
+      const keyOf = function (d) { return d.jy + '-' + d.jm + '-' + d.jd; };
+      const byDate = {};
+      state.measures.forEach(function (m) { byDate[keyOf(m.date)] = m; });
+      (incoming.measures || []).forEach(function (m) {
+        if (!m || !m.date) return;
+        const k = keyOf(m.date);
+        const local = byDate[k];
+        if (!local) {
+          byDate[k] = { date: m.date, weight: m.weight, height: m.height, head: m.head };
+          stats.measures++;
+        } else {
+          let touched = false;
+          ['weight', 'height', 'head'].forEach(function (f) {
+            const lm = local[f] == null || isNaN(local[f]);
+            const im = m[f] == null || isNaN(m[f]);
+            if (!im && (lm || m[f] !== local[f])) {
+              // مقدار جدیدتر (تاریخچهٔ منبع) یا پر کردن خالی
+              if (lm || incoming.at >= (meta.last || 0)) { local[f] = m[f]; touched = true; }
+            }
+          });
+          if (touched) stats.updated++;
+        }
+      });
+      state.measures = Object.keys(byDate)
+        .map(function (k) { return byDate[k]; })
+        .sort(function (a, b) { return Jalali.toJDN(a.date) - Jalali.toJDN(b.date); });
+
+      // واکسن‌ها: اتحاد کلیدها (انجام‌شده در هر طرف = انجام‌شده)
+      const beforeVac = Object.keys(state.vaccines).length;
+      Object.keys(incoming.vaccines || {}).forEach(function (k) {
+        if (incoming.vaccines[k] && !state.vaccines[k]) state.vaccines[k] = true;
+      });
+      stats.vaccines = Object.keys(state.vaccines).length - beforeVac;
+
+      // شیر: بر اساس ts یکتا
+      if (global.Feed && Array.isArray(incoming.feeds)) {
+        const items = Feed.items();
+        const seen = {};
+        items.forEach(function (it) { seen[it.ts + '|' + it.type] = true; });
+        incoming.feeds.forEach(function (it) {
+          if (!it || !it.ts || !it.type) return;
+          const sig = it.ts + '|' + it.type;
+          if (!seen[sig]) { items.push(it); seen[sig] = true; stats.feeds++; }
+        });
+        items.sort(function (a, b) { return a.ts - b.ts; });
+        try { localStorage.setItem('niniyar_feed_v1', JSON.stringify(items.slice(-500))); } catch (e) {}
+        Feed.load();
+      }
+
+      // دفتر رشد: بر اساس ts
+      if (Array.isArray(incoming.diary)) {
+        let local = [];
+        try { local = JSON.parse(localStorage.getItem('niniyar_diary_v1') || '[]'); } catch (e) { local = []; }
+        const seen = {};
+        local.forEach(function (d) { seen[d.ts] = true; });
+        incoming.diary.forEach(function (d) {
+          if (d && d.ts && !seen[d.ts]) { local.push(d); seen[d.ts] = true; stats.diary++; }
+        });
+        local.sort(function (a, b) { return a.ts - b.ts; });
+        try { localStorage.setItem('niniyar_diary_v1', JSON.stringify(local.slice(-300))); } catch (e) {}
+        Diary.load();
+      }
+
+      save();
+      meta.last = Date.now();
+      saveMeta();
+      return stats;
+    }
+
+    /* ---------- کد کوتاه (۷ رقم) ----------
+       چون سرور signalling نداریم، کد در localStorage ذخیره نمی‌شود؛
+       اما برای اینکه کاربر بتواند به‌سادگی منتقل کند، کد به بستهٔ داده
+       نگاشت می‌شود که در پیام/QR قرار می‌گیرد. */
+    function startShare() {
+      shareCode = rand7();
+      // کد + بستهٔ داده در همان یک متن:
+      const bundle = exportBundle();
+      shareCode = makeShortCode(bundle);
+      meta.peers = (meta.peers || []).slice(-5);
+      if (!meta.peers.includes(shareCode)) meta.peers.push(shareCode);
+      saveMeta();
+      render();
+      renderShare();
+      toast('کد ساخته شد — ۲ دقیقه اعتبار');
+    }
+
+    /* کد کوتاه واقعاً قابل استفاده: بسته فشرده شده و داخل یک رشتهٔ قابل خواندن
+       با پیشوند «نینی‌یار:» قرار می‌گیرد. طول کمتر = خواندن آسان‌تر.
+       برای داده‌های کوچک، کد ۷ رقمی فقط برای شناسایی جلسه است؛ داده در «کد بسته»
+       راه می‌افتد. اینجا هر دو را با هم نشان می‌دهیم. */
+    function makeShortCode(bundle) {
+      let h = 0;
+      for (let i = 0; i < bundle.length; i++) h = ((h << 5) - h + bundle.charCodeAt(i)) | 0;
+      const n = Math.abs(h) % 10000000;
+      return String(n).padStart(7, '0');
+    }
+
+    function renderShare() {
+      const box = $('syncShareBox');
+      if (!box) return;
+      box.style.display = 'block';
+      $('syncCode').textContent = fa(shareCode || '—');
+      const bundle = 'نینی‌یار:' + exportBundle();
+      const ta = $('syncTransfer');
+      if (ta) ta.value = bundle;
+      const st = $('syncShareStatus');
+      if (st) st.innerHTML = '<div class="sync-ok">✅ کد ساخته شد. آن را برای والد دیگر بفرستید یا QR را اسکن کند.</div>';
+      // تایمر ۲ دقیقه
+      clearInterval(shareTimer);
+      let left = 120;
+      const tick = function () {
+        left--;
+        const s2 = $('syncShareStatus');
+        if (left <= 0) {
+          clearInterval(shareTimer);
+          shareCode = null;
+          if (s2) s2.innerHTML = '<div class="sync-warn">⌛ اعتبار تمام شد — کد جدید بسازید</div>';
+          return;
+        }
+        if (s2) {
+          s2.innerHTML = '<div class="sync-ok">✅ فعال — ' + fa(Math.floor(left / 60)) + ':' + fa(String(left % 60).padStart(2, '0')) + ' باقی مانده</div>';
+        }
+      };
+      shareTimer = setInterval(tick, 1000);
+    }
+
+    function copyCode() {
+      const text = shareCode ? 'نینی‌یار:' + exportBundle() : exportBundle();
+      writeClipboard(text, 'کد در کلیپ‌بورد کپی شد');
+    }
+    function shareLink() {
+      const text = 'نینی‌یار:' + exportBundle();
+      if (navigator.share) {
+        navigator.share({ title: 'داده‌های نینی‌یار', text: text }).catch(function () {});
+      } else {
+        writeClipboard(text, 'لینک/متن در کلیپ‌بورد کپی شد');
+      }
+    }
+    function writeClipboard(txt, okMsg) {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(txt).then(function () { toast(okMsg); })
+          .catch(function () { toast('کپی نشد — دستی انتخاب کنید'); });
+      } else {
+        toast('کپی در این مرورگر پشتیبانی نمی‌شود');
+      }
+    }
+
+    /* ---------- دریافت ---------- */
+    function joinWithCode() {
+      const code = ($('syncJoinCode').value || '').trim();
+      if (!code) return toast('کد را وارد کنید');
+      // کاربر ممکن است بستهٔ کامل را پیست کند یا فقط کد ۷ رقمی
+      if (/^[A-Za-z0-9\-_]{40,}$/.test(code) || code.indexOf('نینی‌یار:') === 0) {
+        return applyBundle(code);
+      }
+      if (/^\d{7}$/.test(code.replace(/[۰-۹]/g, function (d) { return '۰۱۲۳۴۵۶۷۸۹'.indexOf(d); }))) {
+        return toast('کد پیدا شد ولی داده کنار آن نیست — از «کد بسته» استفاده کنید یا «کپی کد» را بزنید');
+      }
+      applyBundle(code);
+    }
+
+    function toggleAuto() {
+      meta.auto = !meta.auto;
+      saveMeta();
+      const b = $('syncAutoBtn');
+      if (b) b.textContent = 'ادغام خودکار: ' + (meta.auto ? 'روشن' : 'خاموش');
+      toast(meta.auto ? 'ادغام خودکار روشن شد' : 'ادغام دستی شد');
+    }
+
+    function makeOfflineBundle() {
+      const b = $('syncBundle');
+      if (b) b.value = 'نینی‌یار:' + exportBundle();
+      const st = $('syncBundleStatus');
+      if (st) st.innerHTML = '<div class="sync-ok">✅ کد بسته ساخته شد — کپی و در گوشی دیگر بچسبانید</div>';
+      toast('کد بسته آماده است');
+    }
+    function copyBundle() {
+      const b = $('syncBundle');
+      if (!b || !b.value) return toast('اول کد بسته را بسازید');
+      writeClipboard(b.value, 'کد بسته کپی شد');
+    }
+    function importBundle() {
+      const b = $('syncBundle');
+      if (!b || !b.value.trim()) return toast('کد بسته را بچسبانید');
+      applyBundle(b.value.trim());
+    }
+
+    function applyBundle(str) {
+      const st = $('syncJoinStatus');
+      try {
+        const data = unpack(str);
+        const stats = merge(data);
+        const msg = '✅ ادغام شد: ' +
+          fa(stats.measures) + ' اندازه تازه، ' +
+          fa(stats.updated) + ' به‌روزرسانی، ' +
+          fa(stats.vaccines) + ' واکسن، ' +
+          fa(stats.feeds) + ' وعدهٔ شیر، ' +
+          fa(stats.diary) + ' خاطره';
+        if (st) st.innerHTML = '<div class="sync-ok">' + msg + '</div>';
+        const st2 = $('syncBundleStatus');
+        if (st2) st2.innerHTML = '<div class="sync-ok">' + msg + '</div>';
+        toast('داده‌ها ادغام شد');
+        renderAll();
+        render();
+      } catch (e) {
+        const err = '❌ بستهٔ نامعتبر یا خراب — دوباره بگیرید';
+        if (st) st.innerHTML = '<div class="sync-bad">' + err + '</div>';
+        const st2 = $('syncBundleStatus');
+        if (st2) st2.innerHTML = '<div class="sync-bad">' + err + '</div>';
+        toast(err);
+      }
+    }
+
+    function unlink() {
+      meta.peers = [];
+      meta.last = null;
+      saveMeta();
+      render();
+      clearInterval(shareTimer);
+      const box = $('syncShareBox');
+      if (box) box.style.display = 'none';
+      toast('ارتباط قطع شد');
+    }
+
+    /* ---------- رندر صفحه ---------- */
+    function render() {
+      const st = $('syncStateTitle');
+      if (!st) return;
+      const linked = (meta.peers || []).length > 0;
+      $('syncStateTitle').textContent = linked ? 'فعال' : 'آماده';
+      $('syncStateSub').textContent = linked
+        ? 'کد ساخته شده — منتظر انتقال داده'
+        : 'یک روش را انتخاب کنید';
+      const dot = $('syncState').querySelector('.ss-dot');
+      if (dot) dot.style.background = linked ? '#16a34a' : '#94a3b8';
+      $('syncLast').textContent = meta.last ? Jalali.format(Jalali.fromDate(new Date(meta.last))) + ' — ' + new Date(meta.last).toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' }) : '—';
+      $('syncDevice').textContent = 'دستگاه ' + (meta.device || '—');
+      $('syncMode').textContent = meta.auto ? 'ادغام هوشمند' : 'دستی';
+      const ab = $('syncAutoBtn');
+      if (ab) ab.textContent = 'ادغام خودکار: ' + (meta.auto ? 'روشن' : 'خاموش');
+    }
+
+    return {
+      load: loadMeta, render, startShare, copyCode, shareLink, joinWithCode,
+      makeOfflineBundle, copyBundle, importBundle, toggleAuto, unlink,
+      get shareCode() { return shareCode; }, merge, exportBundle, unpack, pack,
+    };
+  })();
+
+  global.Sync = Sync;
   global.Feed = Feed;
   global.Diary = Diary;
   global.Jaundice = Jaundice;

@@ -1,0 +1,1296 @@
+/* ==========================================================================
+   نی‌نی‌یار — هستهٔ اپ
+   ذخیره‌سازی، ناوبری، پروفایل، نمودار رشد، واکسن، زردی، راهنما
+   ========================================================================== */
+(function (global) {
+  'use strict';
+
+  const STORE_V = 'niniyar_v2';
+  const state = {
+    child: { name: '', birth: null, sex: 'male', gestationalWeeks: null },
+    measures: [],   // { date: {jy,jm,jd}, weight, height, head }
+    vaccines: {},   // key -> true
+    settings: {},
+  };
+
+  /* ---------- helpers ---------- */
+  const $ = (id) => document.getElementById(id);
+  const fa = (s) => String(s).replace(/\d/g, d => '۰۱۲۳۴۵۶۷۸۹'[d]);
+  const num = (s) => {
+    if (s === null || s === undefined) return NaN;
+    return parseFloat(String(s).replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/[٫,]/g, '.'));
+  };
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+  function toast(msg) {
+    const el = $('toast');
+    if (!el) return;
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(el._t);
+    el._t = setTimeout(() => el.classList.remove('show'), 2600);
+  }
+
+  function save() {
+    try { localStorage.setItem(STORE_V, JSON.stringify(state)); } catch (e) {}
+  }
+  function isValidJDate(d) {
+    return !!d && Number.isInteger(d.jy) && Number.isInteger(d.jm) && Number.isInteger(d.jd) &&
+      d.jy >= 1300 && d.jy <= 1450 && d.jm >= 1 && d.jm <= 12 &&
+      d.jd >= 1 && d.jd <= 31 && d.jd <= Jalali.monthLength(d.jy, d.jm);
+  }
+
+  function sanitizeName(v) {
+    return String(v == null ? '' : v).replace(/[<>\u0000-\u001f]/g, '').trim().slice(0, 40);
+  }
+
+  function load() {
+    try {
+      const raw = localStorage.getItem(STORE_V);
+      if (!raw) return;
+      const s = JSON.parse(raw);
+      if (s.child) {
+        const c = s.child;
+        state.child.name = sanitizeName(c.name);
+        state.child.sex = (c.sex === 'female') ? 'female' : 'male';
+        state.child.birth = isValidJDate(c.birth) ? { jy: c.birth.jy, jm: c.birth.jm, jd: c.birth.jd } : null;
+        const gw = parseInt(c.gestationalWeeks, 10);
+        state.child.gestationalWeeks = (gw >= 22 && gw <= 43) ? gw : null;
+      }
+      if (Array.isArray(s.measures)) {
+        state.measures = s.measures.filter(m => m && isValidJDate(m.date) &&
+          (m.weight == null || (typeof m.weight === 'number' && m.weight > 0.3 && m.weight < 45)) &&
+          (m.height == null || (typeof m.height === 'number' && m.height > 20 && m.height < 150)) &&
+          (m.head == null || (typeof m.head === 'number' && m.head > 20 && m.head < 65))
+        ).map(m => ({ date: { jy: m.date.jy, jm: m.date.jm, jd: m.date.jd }, weight: m.weight ?? null, height: m.height ?? null, head: m.head ?? null }));
+      }
+      if (s.vaccines && typeof s.vaccines === 'object') {
+        state.vaccines = {};
+        Object.keys(s.vaccines).forEach(k => { if (s.vaccines[k] === true && typeof k === 'string') state.vaccines[k] = true; });
+      }
+      if (s.settings && typeof s.settings === 'object') state.settings = s.settings;
+    } catch (e) {
+      try { localStorage.removeItem(STORE_V); } catch (e2) {}
+    }
+  }
+
+  /* ---------- age ---------- */
+  function ageDaysOn(date) {
+    if (!state.child.birth) return null;
+    const b = Jalali.toDate(state.child.birth);
+    b.setHours(0, 0, 0, 0);
+    const d = new Date(date.getTime());
+    d.setHours(0, 0, 0, 0);
+    return Math.round((d - b) / 86400000);
+  }
+  function ageMonthsOn(date) {
+    const days = ageDaysOn(date);
+    if (days === null) return null;
+    // سن تصحیح‌شده برای نوزاد نارس (طبق استاندارد WHO تا ۲ سالگی)
+    const gw = state.child.gestationalWeeks;
+    let corrected = days;
+    if (gw && gw < 37) {
+      const missingWeeks = 40 - gw;
+      corrected = days - missingWeeks * 7;
+      // تصحیح فقط تا ۲۴ ماه (۷۳۰ روز) اعمال می‌شود
+      if (days > 730) corrected = days;
+    }
+    return Math.max(0, corrected) / 30.4375;
+  }
+
+  function isPreterm() {
+    const gw = state.child.gestationalWeeks;
+    return !!(gw && gw < 37);
+  }
+  function humanAge(days) {
+    if (days < 0) return 'بارداری';
+    if (days < 30) return fa(days) + ' روز';
+    const m = days / 30.4375;
+    if (m < 24) return fa(Math.floor(m)) + ' ماه';
+    const y = Math.floor(m / 12);
+    const mm = Math.floor(m - y * 12);
+    return fa(y) + ' سال' + (mm ? ' و ' + fa(mm) + ' ماه' : '');
+  }
+
+  function ageLabel() {
+    const d = ageDaysOn(new Date());
+    if (d === null) return '—';
+    if (d < 0) return 'بارداری';
+    const real = humanAge(d);
+    // نوزاد نارس در ۲ سال اول: سن اصلاح‌شده هم نمایش داده می‌شود
+    if (isPreterm() && d <= 730) {
+      const correctedDays = Math.max(0, d - (40 - state.child.gestationalWeeks) * 7);
+      return real + ' • تصحیح‌شده ' + humanAge(correctedDays);
+    }
+    return real;
+  }
+
+  /* ---------- navigation ---------- */
+  let current = 'home';
+  const VIEW_TITLES = {
+    home: ['نی‌نی‌یار', 'دستیار مراقبت از نوزاد'],
+    growth: ['رشد و وزن', 'نمودار WHO'],
+    vaccine: ['واکسن‌ها', 'برنامه کشوری'],
+    jaundice: ['زردی', 'ارزیابی AAP 2022'],
+    cry: ['تحلیل گریه', 'روش دانستان'],
+    sleep: ['خواب و آرامش', 'صدای سفید'],
+    doctor: ['راهنما', 'پاسخ‌های کوتاه'],
+  };
+
+  function go(view) {
+    if (view === 'profile') return openProfile();
+    if (!VIEW_TITLES[view]) view = 'home';
+    current = view;
+    document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+    const el = $('view-' + view);
+    if (el) el.classList.add('active');
+    document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.view === view));
+    document.querySelectorAll('.nav-btn').forEach(t => t.classList.toggle('active', t.dataset.view === view));
+    const t = VIEW_TITLES[view];
+    $('topTitle').textContent = t[0];
+    $('topSub').textContent = t[1];
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    onEnter(view);
+  }
+
+  function onEnter(view) {
+    if (view === 'home') renderHome();
+    if (view === 'growth') { Growth.initDates(); Growth.redraw(); Growth.renderList(); Growth.renderZ(); }
+    if (view === 'vaccine') Vaccines.render();
+    if (view === 'jaundice') Jaundice.renderZone();
+    if (view === 'cry') Cry.render();
+    if (view === 'sleep') { Sleep.render(); Lullaby.render(); renderWhiteNoise(); renderSleepChart(); }
+    if (view === 'doctor') Guide.render();
+  }
+
+  /* ---------- modals ---------- */
+  function openModal(id) { $(id).classList.add('open'); }
+  function closeModal(id) { $(id).classList.remove('open'); }
+
+  /* ---------- theme ---------- */
+  function applyTheme(dark) {
+    document.body.classList.toggle('dark', !!dark);
+    state.settings.dark = !!dark;
+    save();
+    const btn = $('themeBtn');
+    if (btn) btn.textContent = dark ? '☀️' : '🌙';
+    const meta = document.querySelector('meta[name=theme-color]');
+    if (meta) meta.setAttribute('content', dark ? '#0b1220' : '#2563eb');
+    if (current === 'growth') setTimeout(() => Growth.redraw(), 30);
+    if (current === 'sleep') setTimeout(() => renderSleepChart(), 30);
+  }
+  function toggleTheme() { applyTheme(!state.settings.dark); }
+
+  /* ---------- onboarding / profile ---------- */
+  function buildDateSelects(yearId, monthId, dayId, value) {
+    const y = $(yearId), m = $(monthId), d = $(dayId);
+    if (!y) return;
+    const now = Jalali.today();
+    y.innerHTML = '';
+    for (let i = now.jy; i >= now.jy - 8; i--) {
+      const o = document.createElement('option');
+      o.value = i; o.textContent = fa(i);
+      y.appendChild(o);
+    }
+    m.innerHTML = '';
+    Jalali.MONTHS.forEach((mn, i) => {
+      const o = document.createElement('option');
+      o.value = i + 1; o.textContent = mn;
+      m.appendChild(o);
+    });
+    function fillDays() {
+      const yy = parseInt(y.value, 10), mm = parseInt(m.value, 10);
+      const len = Jalali.monthLength(yy, mm);
+      const prev = value && value.jy === yy && value.jm === mm ? value.jd : (d.value ? parseInt(d.value, 10) : 1);
+      d.innerHTML = '';
+      for (let i = 1; i <= len; i++) {
+        const o = document.createElement('option');
+        o.value = i; o.textContent = fa(i);
+        d.appendChild(o);
+      }
+      d.value = Math.min(prev, len);
+    }
+    y.onchange = fillDays;
+    m.onchange = fillDays;
+    fillDays();
+    if (value) {
+      y.value = value.jy; m.value = value.jm;
+      fillDays();
+      d.value = value.jd;
+    } else {
+      // default: today
+      y.value = now.jy; m.value = now.jm; fillDays(); d.value = now.jd;
+    }
+  }
+
+  function openProfile() {
+    document.querySelectorAll('.nav-btn').forEach(t => t.classList.remove('active'));
+    renderProfile();
+    openModal('modal-profile');
+  }
+
+  function renderProfile() {
+    const c = state.child;
+    const last = state.measures[state.measures.length - 1];
+    $('pfAvatar').textContent = c.sex === 'female' ? '👧' : '👶';
+    $('pfName').textContent = c.name || 'کودک من';
+    $('pfMeta').textContent = c.birth ? Jalali.format(c.birth) : 'تاریخ تولد ثبت نشده';
+    $('pfAge').textContent = ageLabel();
+    $('pfWeight').textContent = last && last.weight ? fa(last.weight.toFixed(1)) + ' کیلو' : '—';
+    $('pfHeight').textContent = last && last.height ? fa(last.height.toFixed(0)) + ' سانتی' : '—';
+    $('pfBirth').textContent = c.birth ? Jalali.format(c.birth) : '—';
+    $('pfSex').textContent = c.sex === 'female' ? 'دختر' : 'پسر';
+    if ($('pfGestKv')) {
+      $('pfGestKv').parentElement.style.display = c.gestationalWeeks ? 'flex' : 'none';
+      $('pfGestKv').textContent = c.gestationalWeeks ? fa(c.gestationalWeeks) + ' هفته' + (c.gestationalWeeks < 37 ? ' (نارس)' : '') : '—';
+    }
+    $('pfLast').textContent = last ? Jalali.format(last.date) : '—';
+    $('pfEditName').value = c.name || '';
+    $('pfSex2').value = c.sex;
+    if ($('pfGest')) $('pfGest').value = c.gestationalWeeks || '';
+    buildDateSelects('pfYear', 'pfMonth', 'pfDay', c.birth);
+  }
+
+  function saveProfile() {
+    const name = sanitizeName($('pfEditName').value);
+    const birth = {
+      jy: parseInt($('pfYear').value, 10),
+      jm: parseInt($('pfMonth').value, 10),
+      jd: parseInt($('pfDay').value, 10),
+    };
+    const sex = $('pfSex2').value;
+    if (!Jalali.toGregorian(birth.jy, birth.jm, birth.jd)) return toast('تاریخ نامعتبر');
+    const gwRaw = $('pfGest') ? parseInt($('pfGest').value, 10) : NaN;
+    const gestationalWeeks = (gwRaw >= 22 && gwRaw <= 43) ? gwRaw : null;
+    state.child = { name: name || state.child.name, birth, sex, gestationalWeeks };
+    save();
+    renderProfile();
+    renderHome();
+    if (current === 'growth') { Growth.renderZ(); Growth.redraw(); Growth.renderList(); }
+    if (current === 'vaccine') Vaccines.render();
+    toast('ذخیره شد');
+    closeModal('modal-profile');
+  }
+
+  function saveOnboarding() {
+    const name = sanitizeName($('obName').value);
+    const birth = {
+      jy: parseInt($('obYear').value, 10),
+      jm: parseInt($('obMonth').value, 10),
+      jd: parseInt($('obDay').value, 10),
+    };
+    if (!name) return toast('نام کودک را وارد کنید');
+    const g = Jalali.toGregorian(birth.jy, birth.jm, birth.jd);
+    if (!g) return toast('تاریخ تولد نامعتبر');
+    if (birth.jy < 1395) return toast('این اپ برای کودکان زیر ۸ سال طراحی شده است');
+    if (Jalali.daysBetween(birth, Jalali.today()) < 0) return toast('تاریخ تولد نمی‌تواند در آینده باشد');
+    state.child = { name, birth, sex: $('obSex').value, gestationalWeeks: null };
+    save();
+    closeModal('modal-onboard');
+    renderHome();
+    renderAll();
+    toast('خوش آمدید ' + name + ' 👶');
+  }
+
+  function exportData() {
+    const t = Jalali.today();
+    const payload = {
+      app: 'niniyar',
+      version: 2,
+      exportedAt: new Date().toISOString(),
+      child: state.child,
+      measures: state.measures,
+      vaccines: state.vaccines,
+      sleep: (function () { try { return JSON.parse(localStorage.getItem('niniyar_sleep_v2') || 'null'); } catch (e) { return null; } })(),
+    };
+    const json = JSON.stringify(payload, null, 2);
+    const filename = 'niniyar-backup-' + (state.child.name || 'child') + '-' + t.jy + '-' + t.jm + '-' + t.jd + '.json';
+    // روش ۱: دانلود فایل
+    try {
+      if (global.Blob && global.URL && typeof URL.createObjectURL === 'function') {
+        const blob = new Blob([json], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url; a.download = filename; a.rel = 'noopener';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(() => URL.revokeObjectURL(url), 4000);
+        toast('فایل پشتیبان دانلود شد ✓');
+        return true;
+      }
+    } catch (e) { /* به روش دوم می‌رویم */ }
+    // روش ۲ (پشتیبان): نمایش متن برای کپی
+    openModal('modal-backup');
+    const box = $('backupText');
+    if (box) {
+      box.value = json;
+      setTimeout(() => { try { box.select(); } catch (e) {} }, 60);
+    }
+    return false;
+  }
+
+  /* خلاصه وضعیت برای پزشک — متن قابل کپی */
+  function doctorSummary() {
+    const c = state.child;
+    const lines = [];
+    lines.push('خلاصه وضعیت کودک — نی‌نی‌یار');
+    lines.push('نام: ' + (c.name || '—'));
+    lines.push('جنسیت: ' + (c.sex === 'female' ? 'دختر' : 'پسر'));
+    lines.push('تاریخ تولد: ' + (c.birth ? Jalali.format(c.birth) : '—'));
+    lines.push('سن: ' + ageLabel());
+    if (c.gestationalWeeks) lines.push('سن حاملگی: ' + c.gestationalWeeks + ' هفته' + (c.gestationalWeeks < 37 ? ' (نارس)' : ''));
+    lines.push('');
+    lines.push('— آخرین اندازه‌ها —');
+    if (!state.measures.length) lines.push('ثبتی وجود ندارد');
+    state.measures.slice(-5).forEach(m => {
+      const age = ageMonthsOn(Jalali.toDate(m.date));
+      const parts = [];
+      if (m.weight) {
+        const z = WHO.zScore('wfa', c.sex, m.weight, age);
+        parts.push('وزن ' + m.weight.toFixed(2) + 'kg (z=' + z.z.toFixed(1) + '، P' + Math.round(WHO.zToPercentile(z.z)) + ')');
+      }
+      if (m.height) {
+        const z = WHO.zScore('lhfa', c.sex, m.height, age);
+        parts.push('قد ' + m.height.toFixed(1) + 'cm (z=' + z.z.toFixed(1) + ')');
+      }
+      if (m.head) {
+        const z = WHO.zScore('hcfa', c.sex, m.head, age);
+        parts.push('دور سر ' + m.head.toFixed(1) + 'cm (z=' + z.z.toFixed(1) + ')');
+      }
+      lines.push(Jalali.format(m.date) + ': ' + parts.join(' • '));
+    });
+    lines.push('');
+    lines.push('— واکسن‌ها —');
+    const total = VaccineSchedule.SCHEDULE.reduce((n, g) => n + g.shots.length, 0);
+    const done = Object.keys(state.vaccines).length;
+    lines.push(done + ' از ' + total + ' نوبت انجام شده');
+    const pend = VaccineSchedule.SCHEDULE.filter(g => g.shots.some(sh => !state.vaccines[sh.key]));
+    if (pend.length) {
+      lines.push('باقی‌مانده: ' + pend.map(g => g.label).join('، '));
+    }
+    lines.push('');
+    lines.push('تولیدشده با نی‌نی‌یار — ' + Jalali.format(Jalali.today()));
+    return lines.join('\n');
+  }
+
+  function openSummary() {
+    openModal('modal-summary');
+    const box = $('summaryText');
+    if (box) box.value = doctorSummary();
+    const warn = $('summaryWarn');
+    if (warn) {
+      const issues = [];
+      const c = state.child;
+      const last = state.measures[state.measures.length - 1];
+      if (last) {
+        const age = ageMonthsOn(Jalali.toDate(last.date));
+        if (last.weight && WHO.zScore('wfa', c.sex, last.weight, age).z < -2) issues.push('وزن برای سن زیر ۲SD');
+        if (last.height && WHO.zScore('lhfa', c.sex, last.height, age).z < -2) issues.push('قد برای سن زیر ۲SD');
+        if (last.head && Math.abs(WHO.zScore('hcfa', c.sex, last.head, age).z) > 2) issues.push('دور سر خارج از ۲SD');
+      }
+      warn.style.display = issues.length ? 'block' : 'none';
+      warn.textContent = issues.length ? '⚠️ نکات قابل توجه: ' + issues.join('، ') : '';
+    }
+  }
+
+  function copySummary() {
+    const box = $('summaryText');
+    if (!box) return;
+    box.select(); box.setSelectionRange(0, 999999);
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch (e) {}
+    if (global.navigator && navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(box.value).then(() => toast('کپی شد ✓')).catch(() => toast(ok ? 'کپی شد ✓' : 'دستی انتخاب کنید'));
+    } else toast(ok ? 'کپی شد ✓' : 'دستی انتخاب کنید');
+  }
+
+  function copyBackup() {
+    const box = $('backupText');
+    if (!box) return;
+    box.select();
+    box.setSelectionRange(0, 999999);
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch (e) {}
+    if (global.navigator && navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(box.value).then(() => toast('کپی شد ✓')).catch(() => toast(ok ? 'کپی شد ✓' : 'کپی نشد — دستی انتخاب کنید'));
+    } else {
+      toast(ok ? 'کپی شد ✓' : 'کپی نشد — دستی انتخاب کنید');
+    }
+  }
+
+  function importData(file) {
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const d = JSON.parse(reader.result);
+        if (d.app !== 'niniyar' || !d.child) throw new Error('bad file');
+        state.child = {
+          name: sanitizeName(d.child.name),
+          birth: isValidJDate(d.child.birth) ? d.child.birth : state.child.birth,
+          sex: d.child.sex === 'female' ? 'female' : 'male',
+          gestationalWeeks: (parseInt(d.child.gestationalWeeks, 10) >= 22 && parseInt(d.child.gestationalWeeks, 10) <= 43) ? parseInt(d.child.gestationalWeeks, 10) : null,
+        };
+        if (Array.isArray(d.measures)) state.measures = d.measures.filter(m => m && isValidJDate(m.date));
+        if (d.vaccines && typeof d.vaccines === 'object') state.vaccines = d.vaccines;
+        save();
+        renderProfile();
+        renderAll();
+        toast('بازیابی انجام شد ✓');
+      } catch (e) {
+        toast('فایل معتبر نیست');
+      }
+    };
+    reader.readAsText(file);
+  }
+
+  function resetData() {
+    if (!confirm('همه داده‌های کودک، رشد و واکسن‌ها پاک شود؟')) return;
+    localStorage.removeItem(STORE_V);
+    localStorage.removeItem('niniyar_sleep_v2');
+    location.reload();
+  }
+
+  function renderAll() {
+    renderHome();
+    if (current === 'growth') { Growth.redraw(); Growth.renderList(); Growth.renderZ(); }
+    if (current === 'vaccine') Vaccines.render();
+  }
+
+  /* ---------- home ---------- */
+  function renderHome() {
+    const c = state.child;
+    $('heroGreet').textContent = c.name ? 'سلام ' + c.name + ' 👋' : 'سلام 👋';
+    const now = Jalali.today();
+    $('heroDate').textContent = Jalali.weekday(now) + '، ' + Jalali.format(now);
+    $('statAge').textContent = ageLabel();
+    const last = state.measures[state.measures.length - 1];
+    $('statWeight').textContent = last && last.weight ? fa(last.weight.toFixed(1)) + ' کیلو' : '—';
+    const done = Object.keys(state.vaccines).length;
+    const total = VaccineSchedule.SCHEDULE.reduce((n, s) => n + s.shots.length, 0);
+    $('statVax').textContent = fa(done) + ' / ' + fa(total);
+
+    // upcoming vaccine
+    const list = $('upcomingList');
+    list.innerHTML = '';
+    const ups = Vaccines.upcoming(4);
+    if (!ups.length) {
+      list.innerHTML = '<li class="tl"><span class="dot">✅</span><div class="body"><b>همه موارد انجام شده</b><span>برنامه فعلی کامل است</span></div></li>';
+    }
+    ups.forEach(u => {
+      const li = document.createElement('li');
+      li.className = 'tl';
+      const days = u.daysUntil;
+      const when = days < 0 ? 'گذشته' : days === 0 ? 'امروز' : fa(days) + ' روز مانده';
+      const dotColor = days < 0 ? '#fff1f2' : days <= 14 ? '#fffbeb' : '#eff6ff';
+      li.innerHTML = '<span class="dot" style="background:' + dotColor + '">💉</span>' +
+        '<div class="body"><b>' + u.label + '</b><span>' + u.shots.slice(0, 3).join('، ') + (u.shots.length > 3 ? ' و…' : '') + '</span></div>' +
+        '<span class="when">' + when + '</span>';
+      list.appendChild(li);
+    });
+    const overdue = ups.filter(u => u.daysUntil < 0).length;
+    $('todoBadge').textContent = overdue ? fa(overdue) + ' عقب‌افتاده' : (ups.length ? fa(ups.length) + ' پیش‌رو' : 'همه‌چیز مرتب');
+    $('todoBadge').className = 'badge ' + (overdue ? 'rose' : 'blue');
+
+    // last logs
+    const lw = $('lastLogs');
+    if (!state.measures.length) {
+      lw.innerHTML = '<div class="empty"><div class="ee">📏</div><p>هنوز اندازه‌ای ثبت نشده است.</p></div>';
+    } else {
+      lw.innerHTML = state.measures.slice(-3).reverse().map(m =>
+        '<div class="kv"><span class="k">' + Jalali.format(m.date) + '</span><span class="v">' +
+        (m.weight ? fa(m.weight.toFixed(2)) + ' کیلو' : '') +
+        (m.height ? ' • ' + fa(m.height.toFixed(1)) + ' سانتی' : '') + '</span></div>'
+      ).join('');
+    }
+  }
+
+  /* ---------- Growth module ---------- */
+  const Growth = (function () {
+    let canvas, ctx;
+    const P = [3, 15, 50, 85, 97];
+    const COLORS = { 97: '#c7d2fe', 85: '#93c5fd', 50: '#2563eb', 15: '#f59e0b', 3: '#fca5a5' };
+
+    function initDates() {
+      const inp = $('mDate');
+      if (inp && !inp.value) {
+        // اگر تاریخ تولد شروع شده باشد، پیش‌فرض «امروز» است
+        const t = Jalali.today();
+        inp.value = fa(t.jy) + '/' + fa(String(t.jm).padStart(2, '0')) + '/' + fa(String(t.jd).padStart(2, '0'));
+      }
+      const c = state.child;
+      $('gAgeHint').textContent = c.birth
+        ? 'سن کودک: ' + ageLabel() + ' — محاسبه خودکار از تاریخ تولد'
+        : 'برای محاسبه دقیق، تاریخ تولد را در پروفایل وارد کنید.';
+    }
+
+    function parseDate(str) {
+      if (!str) return null;
+      const parts = str.replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).split(/[\/\-.]/).map(x => parseInt(x, 10));
+      if (parts.length !== 3 || parts.some(isNaN)) return null;
+      const j = { jy: parts[0], jm: parts[1], jd: parts[2] };
+      if (j.jm < 1 || j.jm > 12 || j.jd < 1 || j.jd > Jalali.monthLength(j.jy, j.jm)) return null;
+      return j;
+    }
+
+    function add() {
+      const d = parseDate($('mDate').value);
+      if (!d) return toast('تاریخ را به شکل ۱۴۰۴/۰۱/۰۱ وارد کنید');
+      const w = num($('mWeight').value);
+      const h = num($('mHeight').value);
+      const hd = num($('mHead').value);
+      if (isNaN(w) && isNaN(h) && isNaN(hd)) return toast('حداقل یکی از اندازه‌ها را وارد کنید');
+      if (!isNaN(w) && (w < 0.5 || w > 40)) return toast('وزن خارج از محدوده');
+      if (!isNaN(h) && (h < 30 || h > 140)) return toast('قد خارج از محدوده');
+      if (!isNaN(hd) && (hd < 25 || hd > 60)) return toast('دور سر خارج از محدوده');
+
+      // اعتبارسنجی نسبت به تاریخ تولد
+      if (state.child.birth) {
+        const ageD = Jalali.daysBetween(state.child.birth, d);
+        if (ageD < 0) return toast('تاریخ اندازه‌گیری نمی‌تواند قبل از تولد باشد');
+        if (ageD > 6 * 365.25) return toast('این اپ رشد را تا ۵ سالگی پایش می‌کند');
+      }
+      const dup = state.measures.findIndex(m => m.date.jy === d.jy && m.date.jm === d.jm && m.date.jd === d.jd);
+      const rec = { date: d, weight: isNaN(w) ? null : w, height: isNaN(h) ? null : h, head: isNaN(hd) ? null : hd };
+      if (dup >= 0) state.measures[dup] = rec; else state.measures.push(rec);
+      state.measures.sort((a, b) => Jalali.toJDN(a.date) - Jalali.toJDN(b.date));
+      save();
+      ['mWeight', 'mHeight', 'mHead'].forEach(id => $(id).value = '');
+      toast('ثبت شد');
+      redraw(); renderList(); renderZ(); renderHome();
+    }
+
+    function remove(i) {
+      state.measures.splice(i, 1);
+      save();
+      redraw(); renderList(); renderZ(); renderHome();
+    }
+
+    function ranges() {
+      const r = $('gRange') ? $('gRange').value : '0-60';
+      if (r === '0-12') return [0, 12];
+      if (r === '0-24') return [0, 24];
+      return [0, 60];
+    }
+
+    function drawGrid() {
+      const w = canvas.width, h = canvas.height;
+      ctx.clearRect(0, 0, w, h);
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(0, 0, w, h);
+    }
+
+    function redraw() {
+      canvas = $('growthCanvas');
+      if (!canvas) return;
+      const dpr = global.devicePixelRatio || 1;
+      const rect = canvas.getBoundingClientRect();
+      const W = Math.max(280, rect.width || 320);
+      const H = 250;
+      canvas.width = W * dpr;
+      canvas.height = H * dpr;
+      canvas.style.height = H + 'px';
+      ctx = canvas.getContext('2d');
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, W, H);
+
+      const ind = $('gIndicator').value;
+      const [mA, mB] = ranges();
+      const sex = state.child.sex || 'male';
+      const pad = { l: 40, r: 12, t: 14, b: 26 };
+      const iw = W - pad.l - pad.r, ih = H - pad.t - pad.b;
+
+      // y-range from 3rd..97th percentile
+      let yMin = Infinity, yMax = -Infinity;
+      const curves = {};
+      P.forEach(p => {
+        const z = WHO.percentileToZ(p);
+        curves[p] = [];
+        for (let m = mA; m <= mB; m += 0.5) {
+          const [L, M, S] = WHO.lmsAt(ind, sex, m);
+          const v = WHO.zToValue(z, L, M, S);
+          if (isFinite(v)) {
+            curves[p].push([m, v]);
+            if (v < yMin) yMin = v;
+            if (v > yMax) yMax = v;
+          }
+        }
+      });
+      state.measures.forEach(m => {
+        const v = ind === 'wfa' ? m.weight : ind === 'lhfa' ? m.height : m.head;
+        const age = ageMonthsOn(Jalali.toDate(m.date));
+        if (v && age !== null && age >= 0) {
+          if (v < yMin) yMin = v; if (v > yMax) yMax = v;
+        }
+      });
+      if (!isFinite(yMin)) { yMin = 0; yMax = 10; }
+      const span = yMax - yMin || 1;
+      yMin -= span * 0.06; yMax += span * 0.06;
+
+      const X = (m) => pad.l + iw - ((m - mA) / (mB - mA)) * iw;  // RTL: age grows to the left
+      const Y = (v) => pad.t + ih - ((v - yMin) / (yMax - yMin)) * ih;
+
+      // grid + axes
+      ctx.strokeStyle = '#eef2f9'; ctx.lineWidth = 1;
+      ctx.font = '10px Vazirmatn, sans-serif'; ctx.fillStyle = '#94a3b8';
+      const ySteps = 4;
+      for (let i = 0; i <= ySteps; i++) {
+        const v = yMin + (yMax - yMin) * i / ySteps;
+        const y = Y(v);
+        ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(W - pad.r, y); ctx.stroke();
+        ctx.textAlign = 'left';
+        ctx.fillText(fa(v.toFixed(ind === 'wfa' ? 1 : 0)), 4, y + 3);
+      }
+      const xTicks = (mB <= 12) ? [0, 3, 6, 9, 12] : (mB <= 24 ? [0, 6, 12, 18, 24] : [0, 12, 24, 36, 48, 60]);
+      ctx.textAlign = 'center';
+      xTicks.forEach(t => {
+        if (t > mB) return;
+        const x = X(t);
+        ctx.beginPath(); ctx.moveTo(x, pad.t); ctx.lineTo(x, pad.t + ih); ctx.stroke();
+        ctx.fillText(fa(t), x, H - 8);
+      });
+
+      // percentile curves
+      P.forEach(p => {
+        ctx.beginPath();
+        let first = true;
+        curves[p].forEach(([m, v]) => {
+          const x = X(m), y = Y(v);
+          if (first) { ctx.moveTo(x, y); first = false; } else ctx.lineTo(x, y);
+        });
+        ctx.strokeStyle = COLORS[p];
+        ctx.lineWidth = p === 50 ? 2.2 : 1.2;
+        ctx.stroke();
+      });
+
+      // child's own points
+      const pts = [];
+      state.measures.forEach(m => {
+        const age = ageMonthsOn(Jalali.toDate(m.date));
+        const v = ind === 'wfa' ? m.weight : ind === 'lhfa' ? m.height : m.head;
+        if (age !== null && v && age >= mA && age <= mB) pts.push([age, v]);
+      });
+      if (pts.length) {
+        ctx.strokeStyle = 'rgba(15,23,42,.55)'; ctx.lineWidth = 1.8; ctx.beginPath();
+        pts.forEach(([m, v], i) => {
+          const x = X(m), y = Y(v);
+          if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        });
+        ctx.stroke();
+        pts.forEach(([m, v]) => {
+          const x = X(m), y = Y(v);
+          ctx.beginPath(); ctx.arc(x, y, 4.5, 0, Math.PI * 2);
+          ctx.fillStyle = '#0f172a'; ctx.fill();
+          ctx.lineWidth = 2; ctx.strokeStyle = '#fff'; ctx.stroke();
+        });
+      }
+    }
+
+    function renderList() {
+      const ul = $('measureList');
+      if (!ul) return;
+      if (!state.measures.length) {
+        ul.innerHTML = '<li><div class="empty" style="width:100%"><div class="ee">📏</div><p>اولین اندازه را ثبت کنید.</p></div></li>';
+        return;
+      }
+      ul.innerHTML = '';
+      state.measures.slice().reverse().forEach((m) => {
+        const realIndex = state.measures.indexOf(m);
+        const li = document.createElement('li');
+        li.innerHTML = '<div class="m-date">' + Jalali.format(m.date) + '</div>' +
+          '<div class="m-vals">' + (m.weight ? fa(m.weight.toFixed(2)) + ' کیلو' : '') +
+          (m.height ? ' • ' + fa(m.height.toFixed(1)) + ' سانتی' : '') + '</div>' +
+          '<button class="del" title="حذف">✕</button>';
+        li.querySelector('.del').onclick = () => remove(realIndex);
+        ul.appendChild(li);
+      });
+    }
+
+    function toneColor(t) { return t === 'ok' ? '#bbf7d0' : t === 'warn' ? '#fde68a' : '#fecaca'; }
+
+    function zCell(title, value, z, note) {
+      if (z == null) return '<div class="zcell"><div class="k">' + title + '</div><div class="val">—</div><div class="note">' + note + '</div></div>';
+      const cls = WHO.classify(z);
+      return '<div class="zcell" style="border-color:' + toneColor(cls.tone) + '">' +
+        '<div class="k">' + title + '</div>' +
+        '<div class="val">z = ' + fa(z.toFixed(1)) + '</div>' +
+        '<div class="note">' + cls.label + ' • صدک ' + fa(Math.round(WHO.zToPercentile(z))) + '</div>' +
+        '<div class="note" style="color:#94a3b8">' + value + '</div></div>';
+    }
+
+    function renderZ() {
+      const el = $('zCards');
+      if (!el) return;
+      const last = state.measures[state.measures.length - 1];
+      if (!last) {
+        el.innerHTML = zCell('وزن برای سن', null, null, 'داده‌ای نیست') + zCell('قد برای سن', null, null, 'داده‌ای نیست');
+        return;
+      }
+      const age = ageMonthsOn(Jalali.toDate(last.date));
+      const sex = state.child.sex || 'male';
+      if (age === null) {
+        el.innerHTML = zCell('وزن برای سن', null, null, 'تاریخ تولد ثبت کنید') + zCell('قد برای سن', null, null, 'تاریخ تولد ثبت کنید');
+        return;
+      }
+      const cells = [];
+      let zw = null, zh = null, zhc = null;
+      const faN = (v, d) => v == null ? 'ثبت نشده' : fa(v.toFixed(d));
+      if (last.weight) { zw = WHO.zScore('wfa', sex, last.weight, age).z; }
+      if (last.height) { zh = WHO.zScore('lhfa', sex, last.height, age).z; }
+      if (last.head) { zhc = WHO.zScore('hcfa', sex, last.head, age).z; }
+      cells.push(zCell('وزن برای سن', last.weight ? faN(last.weight, 2) + ' کیلوگرم' : null, zw, last.weight ? '' : 'وزن ثبت نشده'));
+      cells.push(zCell('قد برای سن', last.height ? faN(last.height, 1) + ' سانتی‌متر' : null, zh, last.height ? '' : 'قد ثبت نشده'));
+      if (last.head) cells.push(zCell('دور سر برای سن', faN(last.head, 1) + ' سانتی‌متر', zhc, ''));
+      // BMI اگر وزن و قد با هم باشند
+      if (last.weight && last.height) {
+        const bmi = last.weight / Math.pow(last.height / 100, 2);
+        cells.push('<div class="zcell"><div class="k">شاخص توده بدنی (BMI)</div><div class="val">' + fa(bmi.toFixed(1)) + '</div><div class="note">kg/m² — برای کودک زیر ۲ سال معیار اصلی نیست</div></div>');
+      }
+      el.innerHTML = cells.join('');
+
+      // تفسیر کوتاه
+      const note = $('zNote');
+      if (note) {
+        const msgs = [];
+        if (zw != null) {
+          const growth = compareToPrevious(last, 'weight', 'wfa', sex, age);
+          if (zw < -2) msgs.push('⚠️ وزن برای سن پایین‌تر از محدوده طبیعی است؛ با پزشک اطفال مشورت کنید.');
+          else if (zw > 2) msgs.push('وزن برای سن بالاتر از محدوده معمول است.');
+          if (growth) msgs.push(growth);
+        }
+        if (zh != null && zh < -2) msgs.push('⚠️ قد برای سن پایین است — ارزیابی تغذیه و مشاوره پزشک.');
+        if (zhc != null && (zhc < -2 || zhc > 2)) msgs.push('دور سر خارج از محدوده معمول — بررسی رشد سر با پزشک.');
+        if (!msgs.length) msgs.push('✅ شاخص‌ها در محدوده طبیعی WHO قرار دارند.');
+        note.innerHTML = msgs.map(m => '<div style="padding:3px 0">' + m + '</div>').join('');
+      }
+    }
+
+    /* مقایسه با اندازه قبلی: سرعت رشد */
+    function compareToPrevious(last, field, ind, sex, ageNow) {
+      const prevList = state.measures.filter(m => m !== last && m[field] != null && Jalali.toJDN(m.date) < Jalali.toJDN(last.date));
+      if (!prevList.length) return null;
+      const prev = prevList[prevList.length - 1];
+      const agePrev = ageMonthsOn(Jalali.toDate(prev.date));
+      if (agePrev == null) return null;
+      const dv = last[field] - prev[field];
+      const dm = ageNow - agePrev;
+      if (dm <= 0) return null;
+      const unit = field === 'weight' ? 'گرم' : 'سانتی‌متر';
+      const dShown = field === 'weight' ? fa(Math.round(dv * 1000)) : fa(dv.toFixed(1));
+      const perMonth = field === 'weight' ? fa(Math.round(dv / dm * 1000)) : fa((dv / dm).toFixed(1));
+      const sign = dv >= 0 ? '+' : '−';
+      return 'روند: ' + sign + dShown.replace('-', '') + ' ' + unit + ' در ' + fa(dm.toFixed(1)) + ' ماه (≈ ' + perMonth + ' ' + unit + ' در ماه)';
+    }
+
+    return { add, remove, redraw, renderList, renderZ, initDates };
+  })();
+
+  /* ---------- Vaccines module ---------- */
+  const Vaccines = (function () {
+    let filter = 'all'; // 'all' | 'pending'
+
+    function setFilter(f) {
+      filter = (f === 'pending') ? 'pending' : 'all';
+      render();
+    }
+
+    function render() {
+      const wrap = $('vacList');
+      if (!wrap) return;
+      const birth = state.child.birth;
+      wrap.innerHTML = '';
+      let total = 0, done = 0;
+      VaccineSchedule.SCHEDULE.forEach(group => {
+        const g = document.createElement('div');
+        g.style.marginTop = '10px';
+        let gDone = 0;
+        const rows = group.shots.map(shot => {
+          total++;
+          const isDone = !!state.vaccines[shot.key];
+          if (isDone) { done++; gDone++; }
+          return { shot, isDone };
+        });
+        let dueStr = '';
+        if (birth) {
+          const due = Jalali.addDays(birth, group.ageDays);
+          const diff = Jalali.daysBetween(Jalali.today(), due);
+          dueStr = Jalali.format(due) + (diff >= 0 ? ' — ' + fa(diff) + ' روز مانده' : ' — گذشته');
+        }
+        const head = document.createElement('div');
+        head.className = 'row between';
+        head.style.marginTop = '6px';
+        head.innerHTML = '<span class="badge ' + (gDone === rows.length ? 'green' : 'blue') + '">' + group.label + '</span>' +
+          '<span class="small muted">' + (birth ? fa(done) + '/' + fa(total) : '') + '</span>';
+        g.appendChild(head);
+        if (birth) {
+          const d = document.createElement('div');
+          d.className = 'hint';
+          d.style.margin = '2px 2px 0';
+          d.textContent = 'سررسید: ' + dueStr;
+          g.appendChild(d);
+        }
+        rows.forEach(({ shot, isDone }) => {
+          if (filter === 'pending' && isDone) return;
+          const item = document.createElement('div');
+          item.className = 'vac-item';
+          item.innerHTML = '<button class="vac-check ' + (isDone ? 'done' : '') + '" aria-label="وضعیت">✓</button>' +
+            '<div class="vac-main"><div class="t">' + shot.name + '</div>' +
+            (shot.note ? '<div class="v">' + shot.note + '</div>' : '') + '</div>';
+          item.querySelector('.vac-check').onclick = () => {
+            if (state.vaccines[shot.key]) delete state.vaccines[shot.key];
+            else state.vaccines[shot.key] = true;
+            save(); render(); renderHome();
+          };
+          item.dataset.key = shot.key;
+          g.appendChild(item);
+        });
+        if (VaccineSchedule.TIPS[group.id]) {
+          const tip = document.createElement('div');
+          tip.className = 'hint';
+          tip.style.background = '#f8fafc';
+          tip.style.padding = '8px 10px';
+          tip.style.borderRadius = '10px';
+          tip.style.marginTop = '6px';
+          tip.textContent = '💡 ' + VaccineSchedule.TIPS[group.id];
+          g.appendChild(tip);
+        }
+        wrap.appendChild(g);
+      });
+      const all = total;
+      if ($('vacProgressText')) $('vacProgressText').textContent = fa(done) + ' از ' + fa(all) + ' انجام شده';
+      if ($('vacBar')) $('vacBar').style.width = (all ? Math.round(done / all * 100) : 0) + '%';
+    }
+
+    function upcoming(limit) {
+      if (!state.child.birth) return [];
+      const today = Jalali.today();
+      const out = [];
+      VaccineSchedule.SCHEDULE.forEach(group => {
+        const pending = group.shots.filter(s => !state.vaccines[s.key]);
+        if (!pending.length) return;
+        const due = Jalali.addDays(state.child.birth, group.ageDays);
+        out.push({ label: group.label, due, daysUntil: Jalali.daysBetween(today, due), shots: pending.map(p => p.name) });
+      });
+      // overdue first, then nearest upcoming
+      out.sort((a, b) => (a.daysUntil < 0 ? 0 : 1) - (b.daysUntil < 0 ? 0 : 1) || Math.abs(a.daysUntil) - Math.abs(b.daysUntil));
+      return out.slice(0, limit);
+    }
+
+    function toggleAll() {
+      setFilter(filter === 'pending' ? 'all' : 'pending');
+      const btn = $('vacFilterBtn');
+      if (btn) btn.textContent = filter === 'pending' ? 'نمایش همه' : 'فقط باقی‌مانده';
+      toast(filter === 'pending' ? 'فقط موارد انجام‌نشده' : 'همه موارد');
+    }
+
+    return { render, upcoming, toggleAll, setFilter };
+  })();
+
+  /* ---------- Jaundice module ---------- */
+  const Jaundice = (function () {
+    let selectedZone = null;
+
+    function renderZone() {
+      const wrap = $('zonePick');
+      if (!wrap || wrap.dataset.bound) return;
+      wrap.dataset.bound = '1';
+      wrap.querySelectorAll('button').forEach(b => {
+        b.onclick = () => {
+          selectedZone = parseInt(b.dataset.zone, 10);
+          wrap.querySelectorAll('button').forEach(x => x.classList.toggle('sel', x === b));
+          zoneResult();
+        };
+      });
+    }
+
+    function zoneResult() {
+      const el = $('zoneResult');
+      if (!el || !selectedZone) return;
+      const map = {
+        1: ['۰–۵ mg/dL', 'معمولاً زردی خفیف در صورت؛ پایش روزانه کافی است.', 'ok'],
+        2: ['۵–۱۰ mg/dL', 'زردی به تنه رسیده؛ امروز با پزشک تماس بگیرید.', 'warn'],
+        3: ['۱۰–۱۵ mg/dL', 'نیاز به اندازه‌گیری بیلی‌روبین و ارزیابی پزشک.', 'warn'],
+        4: ['۱۵–۲۰ mg/dL', 'زردی پیشرفته؛ ارزیابی فوری پزشک لازم است.', 'danger'],
+        5: ['بالای ۲۰ mg/dL', 'وضعیت اورژانسی؛ فوراً به بیمارستان مراجعه کنید.', 'danger'],
+      };
+      const [range, text, tone] = map[selectedZone];
+      el.className = 'result-box ' + tone;
+      el.innerHTML = '<h4>ناحیه ' + fa(selectedZone) + ' • تقریب ' + range + '</h4><p>' + text + '</p>' +
+        '<p class="small" style="margin-top:6px">این اعداد تقریبی‌اند؛ تصمیم‌گیری نهایی با سطح بیلی‌روبین سرم و سن بارداری/ساعت عمر است.</p>';
+    }
+
+    function fillNow() {
+      const c = state.child.birth;
+      if (!c) return toast('ابتدا تاریخ تولد را در پروفایل ثبت کنید');
+      const birth = Jalali.toDate(c);
+      birth.setHours(0, 0, 0, 0);
+      const hours = Math.round((Date.now() - birth.getTime()) / 3600000);
+      $('jHours').value = hours;
+      toast('ساعت عمر: ' + fa(hours));
+    }
+
+    function evaluate() {
+      const el = $('jResult');
+      const gaRaw = $('jGa').value;
+      const ga = parseInt(gaRaw, 10);
+      const hours = num($('jHours').value);
+      const level = num($('jLevel').value);
+      const hasRisk = $('jRisk').checked;
+
+      if (isNaN(hours) || hours < 1 || hours > 336) return toast('ساعت عمر باید بین ۱ تا ۳۳۶ باشد');
+      if (isNaN(level) || level < 0 || level > 40) return toast('بیلی‌روبین را وارد کنید (mg/dL)');
+
+      if (ga < 35) {
+        el.innerHTML = '<div class="result-box warn"><h4>⚠️ خارج از محدوده این ابزار</h4>' +
+          '<p>آستانه‌های AAP 2022 برای نوزادان کمتر از ۳۵ هفته کاربرد ندارند. باید از پروتکل بخش نوزادان استفاده شود.</p></div>';
+        return;
+      }
+
+      const A = global.AAP2022;
+      const photoKey = String(hasRisk ? Math.min(38, ga) : Math.min(40, ga));
+      const exchKey = String(Math.min(38, ga));
+      const h = Math.floor(hours);
+      const photoSet = hasRisk ? A.photo.risk : A.photo.noRisk;
+      const exchSet = hasRisk ? A.exchange.risk : A.exchange.noRisk;
+      const photo = photoSet[photoKey] ? photoSet[photoKey][h] : null;
+      const exch = exchSet[exchKey] ? exchSet[exchKey][h] : null;
+
+      if (photo == null) {
+        el.innerHTML = '<div class="result-box info"><h4>اطلاعات کافی نیست</h4><p>برای این ساعت، مقدار منتشرشده‌ای در جدول AAP وجود ندارد (جدول‌ها از ساعت ۱ تا ۳۳۶ را پوشش می‌دهند).</p></div>';
+        return;
+      }
+
+      const ratio = level / photo;
+      let tone = 'ok', title = 'زیر آستانه نوردرمانی', txt = '';
+      let near = false;
+      if (level >= exch) {
+        tone = 'danger';
+        title = 'در سطح آستانه تعویض خون';
+        txt = 'شرایط اورژانسی است. انتقال فوری به بیمارستان و ارزیابی نوزادان.';
+      } else if (level >= exch - 2) {
+        tone = 'danger';
+        title = 'نزدیک آستانه تعویض خون';
+        txt = 'بهبود مراقبت فوری، نوردرمانی شدید و تماس با نوزادان لازم است.';
+      } else if (level >= photo) {
+        tone = 'warn';
+        title = 'نیاز به نوردرمانی';
+        txt = 'سطح بیلی‌روبین به آستانه نوردرمانی رسیده یا از آن گذشته است. تماس با پزشک و شروع نوردرمانی.';
+      } else {
+        const gap = photo - level;
+        if (gap < 2) { tone = 'warn'; near = true; title = 'نزدیک آستانه'; txt = 'کمی زیر آستانه است؛ اندازه‌گیری مجدد در ۴–۸ ساعت و پایش دقیق.'; }
+        else if (gap < 3.5) txt = 'اندازه‌گیری مجدد در ۴–۲۴ ساعت.';
+        else if (gap < 5.5) txt = 'اندازه‌گیری مجدد در ۱–۲ روز.';
+        else txt = 'سطح پایین؛ پایش روزانه و تغذیه کافی با شیر مادر.';
+      }
+
+      // meter: 0..(exch+2)
+      const maxShow = exch + 2;
+      const pct = clamp(level / maxShow * 100, 1, 100);
+      const meterRight = 100 - pct;
+
+      el.innerHTML =
+        '<div class="result-box ' + tone + '">' +
+        '<h4>' + (tone === 'ok' ? '✅ ' : tone === 'warn' ? '⚠️ ' : '🚨 ') + title + '</h4>' +
+        '<p>' + txt + '</p>' +
+        '<div class="jaun-meter"><div class="meter"><div class="pin" style="right:' + meterRight + '%"></div></div>' +
+        '<div class="meter-labels"><span>۰</span><span>آستانه نوردرمانی ' + fa(photo.toFixed(1)) + '</span><span>' + fa(maxShow.toFixed(0)) + '+</span></div></div>' +
+        '<div class="grid-2 mt" style="gap:8px">' +
+        '<div class="zcell" style="background:#fff"><div class="k">بیلی‌روبین شما</div><div class="val">' + fa(level.toFixed(1)) + '</div><div class="note">mg/dL</div></div>' +
+        '<div class="zcell" style="background:#fff"><div class="k">آستانه نوردرمانی</div><div class="val">' + fa(photo.toFixed(1)) + '</div><div class="note">ساعت ' + fa(h) + ' عمر</div></div>' +
+        '</div>' +
+        '<p class="small" style="margin-top:8px">فاصله از آستانه: ' + fa((photo - level).toFixed(1)) + ' mg/dL • آستانه تعویض خون: ' + fa(exch.toFixed(1)) + '</p>' +
+        '</div>' +
+        '<p class="small muted" style="margin-top:8px">منبع: AAP 2022، Kemper et al. — برای نوزادان ≥۳۵ هفته. این ارزیابی آموزشی است و جایگزین قضاوت پزشک نیست.</p>';
+    }
+
+    return { evaluate, fillNow, renderZone };
+  })();
+
+  /* ---------- Cry analyzer ---------- */
+  const Cry = (function () {
+    const DATA = [
+      { id: 'neh', emoji: '🍼', title: 'نِه', sub: 'گرسنگی', need: 'شیر', color: 'info',
+        text: 'آوای «نِه» با مکیدن همراه است: نوزاد گرسنه است و زبانش به کام می‌چسبد.',
+        tips: ['شیردهی را شروع کنید', 'اگر شیر کافی نیست با پزشک مشورت کنید', 'علائم گرسنگی زودهنگام: دست به دهان، صداهای مکیدن'] },
+      { id: 'owh', emoji: '😴', title: 'اُوه', sub: 'خواب‌آلودگی', need: 'خواب', color: 'info',
+        text: 'صدای «اُوه» شبیه خمیازه است؛ نوزاد خسته شده و تحریک بیش از حد او را بی‌قرار می‌کند.',
+        tips: ['محیط را تاریک و آرام کنید', 'پوشک را تعویض و قنداق ملایم کنید', 'صدای سفید را روشن کنید'] },
+      { id: 'eairh', emoji: '💨', title: 'اِره', sub: 'درد شکم / نفخ', need: 'کمک به دفع گاز', color: 'warn',
+        text: 'صدای «اِره» با فشار و جمع‌کردن پاها همراه است؛ هوای حبس‌شده در روده درد ایجاد می‌کند.',
+        tips: ['ماساژ دورانی شکم در جهت عقربه ساعت', 'حرکت دوچرخه‌ای پاها', 'آروغ گرفتن پس از شیر', 'تغییر وضعیت به روی شکم در بیداری و تحت مراقبت'] },
+      { id: 'eh', emoji: '🫧', title: 'اِه', sub: 'نیاز به آروغ', need: 'آروغ گرفتن', color: 'info',
+        text: 'صدای کوتاه «اِه» در ابتدای گریه نشانه هوای اضافی معده است.',
+        tips: ['نوزاد را روی شانه بگیرید و پشت او را آرام بزنید', '۲ دقیقه صبر کنید و دوباره امتحان کنید', 'پس از هر ۵ دقیقه شیر دادن آروغ بگیرید'] },
+      { id: 'heh', emoji: '🌡️', title: 'هِه', sub: 'ناراحتی پوستی/دما', need: 'بررسی محیط', color: 'warn',
+        text: 'صدای «هِه» با بی‌قراری و تغییر وضعیت همراه است؛ گرما، سرما، پوشک خیس یا لباس زبر عامل آن است.',
+        tips: ['پشت گردن نوزاد را لمس کنید', 'پوشک را بررسی کنید', 'لباس نرم و بدون برچسب', 'دمای اتاق ۲۰–۲۲ درجه'] },
+    ];
+
+    function render() {
+      const grid = $('cryGrid');
+      if (!grid) return;
+      grid.innerHTML = '';
+      DATA.forEach(d => {
+        const b = document.createElement('button');
+        b.className = 'cry-card';
+        b.innerHTML = '<div class="ce">' + d.emoji + '</div><div class="ct">«' + d.title + '»</div><div class="cs">' + d.sub + '</div>';
+        b.onclick = () => {
+          grid.querySelectorAll('.cry-card').forEach(x => x.classList.remove('sel'));
+          b.classList.add('sel');
+          show(d);
+        };
+        grid.appendChild(b);
+      });
+    }
+
+    function show(d) {
+      const el = $('cryResult');
+      el.innerHTML = '<div class="result-box ' + d.color + '">' +
+        '<h4>' + d.emoji + ' نیاز احتمالی: ' + d.need + '</h4>' +
+        '<p>' + d.text + '</p>' +
+        '<ul>' + d.tips.map(t => '<li>' + t + '</li>').join('') + '</ul>' +
+        '</div>' +
+        '<p class="small muted" style="margin-top:8px">روش دانستان (Dunstan Baby Language) بر آوای رفلکس‌های نوزاد تکیه دارد و باید همراه با مشاهده علائم دیگر استفاده شود.</p>';
+    }
+
+    return { render };
+  })();
+
+  /* ---------- Lullaby recorder ---------- */
+  const Lullaby = (function () {
+    let recording = false;
+
+    function render() {
+      const wrap = $('lullabyBox');
+      if (!wrap) return;
+      if (!Sound.canRecord || !Sound.canRecord()) {
+        wrap.innerHTML = '<div class="empty"><div class="ee">🎙️</div><p>مرورگر شما اجازه ضبط صدا نمی‌دهد. از Chrome یا Safari روی موبایل امتحان کنید.</p></div>';
+        return;
+      }
+      if (!state.settings.lullaby) {
+        wrap.innerHTML = '<div class="empty"><div class="ee">🎵</div><p>هنوز لالایی ضبط نکرده‌اید.</p></div>';
+        return;
+      }
+      wrap.innerHTML = '<div class="card tight" style="background:#f8fafc;border:none">' +
+        '<div class="row between" style="margin-bottom:8px"><span class="small muted">لالایی ضبط‌شده • ' + Jalali.format(state.settings.lullaby.date) + '</span>' +
+        '<button class="btn sm danger" onclick="Lullaby.remove()">حذف</button></div>' +
+        '<audio controls src="' + state.settings.lullaby.url + '" style="width:100%"></audio></div>';
+    }
+
+    function toggle() {
+      const btn = $('recBtn');
+      if (!Sound.canRecord || !Sound.canRecord()) return toast('ضبط صدا پشتیبانی نمی‌شود');
+      if (!recording) {
+        Sound.startRecording().then(() => {
+          recording = true;
+          btn.textContent = '⏹️ پایان و ذخیره';
+          btn.style.background = 'var(--rose)';
+          btn.style.color = '#fff';
+        }).catch(() => toast('اجازه دسترسی به میکروفون داده نشد'));
+      } else {
+        recording = false;
+        btn.textContent = '🎤 شروع ضبط لالایی';
+        btn.style.background = '';
+        btn.style.color = '';
+        Sound.stopRecording().then(res => {
+          if (!res || !res.size) return toast('صدایی ضبط نشد');
+          state.settings.lullaby = { url: res.url, date: Jalali.today(), size: res.size };
+          save(); render();
+          toast('لالایی ذخیره شد 🎵');
+        });
+      }
+    }
+
+    function remove() {
+      if (!confirm('لالایی حذف شود؟')) return;
+      delete state.settings.lullaby;
+      save(); render();
+      toast('حذف شد');
+    }
+
+    return { render, toggle, remove };
+  })();
+
+  /* ---------- Guide ---------- */
+  const Guide = (function () {
+    const TOPICS = {
+      fever: { t: '🌡️ تب در نوزاد', body:
+        '<p>دمای مقعدی بالای ۳۸ درجه در نوزاد زیر ۳ ماه، اورژانس است و باید همان روز توسط پزشک دیده شود.</p>' +
+        '<ul><li>دماسنج دیجیتال مقعدی دقیق‌ترین روش در نوزاد است.</li><li>پاشویه با آب ولرم (نه سرد) و لباس سبک.</li><li>هرگز آسپرین به کودک ندهید.</li><li>استامینوفن/ایبوپروفن فقط با دوز پزشک و در سن مناسب.</li></ul>' +
+        '<p class="small">تب در نوزاد زیر ۳ ماه همیشه نیاز به ارزیابی فوری دارد، حتی اگر حال عمومی خوب باشد.</p>' },
+      feeding: { t: '🍼 تغذیه', body:
+        '<p>شیر مادر تا ۶ ماه به‌تنهایی کافی است. نشانه کافی بودن شیر: ۶–۸ پوشک خیس در روز و افزایش وزن مناسب.</p>' +
+        '<ul><li>شیردهی بر اساس تقاضا، حدود ۸–۱۲ بار در شبانه‌روز.</li><li>علائم گرسنگی: بیدار شدن، مکیدن دست، صداهای مکیدن.</li><li>پس از هر شیر، آروغ بگیرید.</li><li>شیشه شیر را در مایکروویو گرم نکنید.</li></ul>' },
+      colic: { t: '😖 کولیک', body:
+        '<p>گریه شدید بیش از ۳ ساعت در روز، بیش از ۳ روز در هفته، در نوزاد سالم ۲ هفته تا ۴ ماهه. معمولاً خودبه‌خود تا ۴ ماهگی بهتر می‌شود.</p>' +
+        '<ul><li>ماساژ شکم و حرکت دوچرخه‌ای پاها.</li><li>صدای سفید و قنداق ملایم.</li><li>اگر گریه با تب، استفراغ یا خون در پوشک همراه است فوراً پزشک.</li></ul>' },
+      jaundice: { t: '👁️ زردی', body:
+        '<p>زردی در ۶۰٪ نوزادان سالم دیده می‌شود و اغلب روز ۳–۵ اوج می‌گیرد و خودبه‌خود کم می‌شود.</p>' +
+        '<ul><li>زردی در ۲۴ ساعت اول تولد همیشه غیرطبیعی است.</li><li>زردی تا کف دست و پا، بی‌حالی و تغذیه ضعیف = مراجعه فوری.</li><li>تغذیه مکرر به دفع بیلی‌روبین کمک می‌کند.</li><li>از ابزار «زردی» برای تخمین استفاده کنید، نه تشخیص.</li></ul>' },
+      sleep: { t: '💤 خواب', body:
+        '<p>نوزاد تازه‌متولد ۱۴–۱۷ ساعت در شبانه‌روز می‌خوابد، در ۳۰–۶۰ دقیقه‌ای چرت‌های کوتاه.</p>' +
+        '<ul><li>همیشه به پشت بخوابانید.</li><li>سطح صاف و سفت، بدون بالش و پتو.</li><li>اتاق مشترک تا ۶ ماه، بدون تخت مشترک.</li><li>روتین آرام: حمام، شیر، صدای سفید.</li></ul>' },
+      diaper: { t: '🧷 پوشک و دفع', body:
+        '<p>در هفته اول، تعداد پوشک خیس به تدریج از ۱–۲ به ۶–۸ می‌رسد. مدفوع شیری زرد خردلی طبیعی است.</p>' +
+        '<ul><li>مدفوع خونی یا سیاه (ملنا) = پزشک.</li><li>خشکی پوست و پوشک را با کرم محافظ درمان کنید.</li><li>ادرار غلیظ و کم = احتمال کم‌آبی.</li></ul>' },
+      milestones: { t: '🎯 تکامل', body:
+        '<p>هر کودک سرعت خودش را دارد؛ این‌ها محدوده‌های معمول است:</p>' +
+        '<ul><li>۲ ماه: لبخند اجتماعی، دنبال کردن چهره</li><li>۴ ماه: کنترل سر، خنده بلند</li><li>۶ ماه: غلت زدن، نشستن با کمک</li><li>۹ ماه: نشستن مستقل، خزیدن</li><li>۱۲ ماه: ایستادن با تکیه، اولین کلمه</li></ul>' +
+        '<p class="small">اگر مهارتی را از دست داد یا در ۱۸ ماهگی کلمه‌ای نمی‌گوید، با پزشک مشورت کنید.</p>' },
+      emergency: { t: '🚨 علائم اورژانسی', body:
+        '<p>در این موارد فوراً با ۱۱۵ یا نزدیک‌ترین اورژانس تماس بگیرید:</p>' +
+        '<ul><li>تب بالای ۳۸ درجه در نوزاد زیر ۳ ماه</li><li>تنفس سخت، ناله، رنگ آبی لب‌ها</li><li>بی‌حالی یا عدم پاسخ به تحریک</li><li>تشنج</li><li>استفراغ سبز یا خونی</li><li>زردی تا کف پا</li></ul>' },
+    };
+
+    function render() {
+      const chips = $('topicChips');
+      if (!chips) return;
+      chips.onchange = () => {
+        const sel = chips.querySelector('input:checked');
+        if (sel) showTopic(sel.value);
+      };
+    }
+
+    function showTopic(key) {
+      const t = TOPICS[key];
+      const el = $('topicBody');
+      if (!t || !el) return;
+      el.innerHTML = '<div class="card tight" style="background:#f8fafc;border:none"><div class="card-title">' + t.t + '</div><div class="small" style="line-height:1.9">' + t.body + '</div></div>';
+    }
+
+    function search() {
+      const q = $('guideSearch').value.trim();
+      const el = $('guideResults');
+      if (!q) { el.innerHTML = ''; return; }
+      const hits = [];
+      Object.keys(TOPICS).forEach(k => {
+        const body = TOPICS[k].body.replace(/<[^>]+>/g, ' ');
+        if (body.includes(q) || TOPICS[k].t.includes(q)) hits.push(k);
+      });
+      if (!hits.length) {
+        el.innerHTML = '<div class="empty"><div class="ee">🔍</div><p>چیزی پیدا نشد. کلمه دیگری امتحان کنید.</p></div>';
+        return;
+      }
+      el.innerHTML = hits.map(k => '<button class="btn soft block" style="margin-bottom:6px;justify-content:flex-start" onclick="Guide.show(\'' + k + '\')">' + TOPICS[k].t + '</button>').join('');
+    }
+
+    return { render, show: showTopic, search };
+  })();
+
+  /* ---------- boot ---------- */
+  function boot() {
+    load();
+    applyTheme(!!state.settings.dark);
+    Sleep.load && Sleep.load();
+    buildDateSelects('obYear', 'obMonth', 'obDay', null);
+    if (!state.child.birth) {
+      openModal('modal-onboard');
+    }
+    // bind zone buttons + white noise + topics
+    Jaundice.renderZone();
+    Sound.renderList = renderWhiteNoise;
+    renderWhiteNoise();
+    // volume
+    const vol = $('volRange');
+    if (vol) Sound.setVolume(vol.value);
+    renderHome();
+    Sleep.render();
+    Sleep.startClock();
+    // vibrate feedback on tabs
+    document.querySelectorAll('.tab, .nav-btn').forEach(b => {
+      b.addEventListener('click', () => { if (navigator.vibrate) navigator.vibrate(6); });
+    });
+  }
+
+  function renderSleepChart() {
+    const canvas = $('sleepChart');
+    if (!canvas || !global.Sleep) return;
+    const dpr = global.devicePixelRatio || 1;
+    const W = Math.max(260, canvas.getBoundingClientRect().width || 300);
+    const H = 170;
+    canvas.width = W * dpr; canvas.height = H * dpr;
+    canvas.style.height = H + 'px';
+    const ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+
+    const data = Sleep.last7Days();
+    const maxH = Math.max(8, Math.ceil(Math.max.apply(null, data.map(d => d.hours)) + 2));
+    const pad = { l: 32, r: 8, t: 12, b: 22 };
+    const iw = W - pad.l - pad.r, ih = H - pad.t - pad.b;
+    const barW = iw / data.length * 0.55;
+
+    ctx.strokeStyle = '#eef2f9'; ctx.lineWidth = 1;
+    ctx.font = '9px Vazirmatn, sans-serif'; ctx.fillStyle = '#94a3b8';
+    for (let i = 0; i <= 3; i++) {
+      const v = maxH * i / 3;
+      const y = pad.t + ih - (v / maxH) * ih;
+      ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(W - pad.r, y); ctx.stroke();
+      ctx.textAlign = 'left'; ctx.fillText(fa(Math.round(v)), 3, y + 3);
+    }
+
+    data.forEach((d, i) => {
+      // RTL: last day (today) at right
+      const x = pad.l + iw - (iw / data.length) * (i + 0.5);
+      const h = (d.hours / maxH) * ih;
+      const y = pad.t + ih - h;
+      ctx.fillStyle = i === data.length - 1 ? '#2563eb' : '#bfdbfe';
+      const r = 4;
+      const bx = x - barW / 2;
+      ctx.beginPath();
+      ctx.moveTo(bx, pad.t + ih);
+      ctx.lineTo(bx, y + r);
+      ctx.quadraticCurveTo(bx, y, bx + r, y);
+      ctx.lineTo(bx + barW - r, y);
+      ctx.quadraticCurveTo(bx + barW, y, bx + barW, y + r);
+      ctx.lineTo(bx + barW, pad.t + ih);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#94a3b8'; ctx.textAlign = 'center';
+      ctx.fillText(d.label, x, H - 7);
+    });
+
+    const avg = data.reduce((a, d) => a + d.hours, 0) / data.length;
+    const target = ageMonthsOn(new Date()) < 3 ? 16 : ageMonthsOn(new Date()) < 12 ? 14 : 12;
+    const el = $('sleepAvg');
+    if (el) {
+      el.innerHTML = 'میانگین ۷ روز: <b>' + fa(avg.toFixed(1)) + ' ساعت</b> • ' +
+        'محدوده معمول این سن: حدود ' + fa(target) + ' ساعت در شبانه‌روز' +
+        (avg > 0 && Math.abs(avg - target) > 3 ? ' — تفاوت قابل توجه، با پزشک چک کنید.' : '');
+    }
+  }
+
+  function renderWhiteNoise() {
+    const grid = $('whiteGrid');
+    if (!grid) return;
+    grid.innerHTML = '';
+    Object.keys(Sound.SOUNDS).forEach(id => {
+      const s = Sound.SOUNDS[id];
+      const b = document.createElement('button');
+      b.className = 'ws-btn' + (Sound.isPlaying(id) ? ' on' : '');
+      b.innerHTML = '<span class="wi">' + s.emoji + '</span><span><span class="wt">' + s.title + '</span><br><span class="wd">' + s.desc + '</span></span><span class="eq"><i></i><i></i><i></i><i></i></span>';
+      b.onclick = () => {
+        Sound.play(id);
+        renderWhiteNoise();
+      };
+      grid.appendChild(b);
+    });
+  }
+
+  global.App = {
+    go, openModal, closeModal, openProfile, saveProfile, saveOnboarding, resetData, toast, save, load,
+    exportData, importData, copyBackup, openSummary, copySummary, doctorSummary, isPreterm, toggleTheme, applyTheme,
+    renderHome, renderAll, state, ageLabel, ageDaysOn, ageMonthsOn, fa, num,
+  };
+  global.Growth = Growth;
+  global.Vaccines = Vaccines;
+  global.Jaundice = Jaundice;
+  global.Cry = Cry;
+  global.Guide = Guide;
+  global.Lullaby = Lullaby;
+  global.Sound = Sound;
+  global.Sound.renderList = renderWhiteNoise;
+  global.Sleep = Sleep;
+
+  document.addEventListener('DOMContentLoaded', boot);
+})(window);

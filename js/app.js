@@ -1013,7 +1013,7 @@
           '<div><span>صدک</span><b style="color:' + tone + '">' + fa(pct) + '</b></div>' +
         '</div>' +
         '<div class="pi-tone" style="background:' + tone + '14;color:' + tone + '">' +
-          cls.label + (pt.outlier ? ' • خارج از طیف معمول' : '') + '</div>';
+          cls.label + '</div>';
     }
 
     function clearPick() {

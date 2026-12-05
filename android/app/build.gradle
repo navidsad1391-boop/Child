@@ -10,8 +10,8 @@ android {
         applicationId "ir.niniyar.app"
         minSdk 21
         targetSdk 34
-        versionCode (findProperty("versionCode") ?: "1").toInteger()
-        versionName (findProperty("versionName") ?: "1.0.0")
+        versionCode 3
+        versionName "1.0.2"
     }
 
     /* APK بدون امضا ساخته می‌شود و در CI با apksigner امضا می‌شود

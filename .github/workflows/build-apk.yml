@@ -8,11 +8,11 @@ on:
       version_name:
         description: 'نسخه (مثلاً 1.0.1)'
         required: false
-        default: '1.0.5'
+        default: '1.0.6'
       version_code:
         description: 'کد نسخه (عدد صحیح، هر بار بیشتر شود)'
         required: false
-        default: '6'
+        default: '7'
 
 permissions:
   contents: write   # برای ساختن Release و آپلود APK

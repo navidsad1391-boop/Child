@@ -11,14 +11,23 @@ def emit(level, line):
     print('::%s::%s' % (level, line.replace('%', '%25').lstrip()[:380]))
 
 
-# بخش «What went wrong» مهم‌ترین جاست — کامل چاپش کن
+# ۱) خطاهای کامپایلر جاوا
+java_err = [l for l in lines if re.search(r'\.java:\d+:\s*(error|warning)', l)]
+for l in java_err[:25]:
+    emit('error', l)
+
+# ۲) خطاهای منبع/منیفست
+other = [l for l in lines if re.search(r'^(e:|ERROR:|error:)', l.strip())]
+for l in other[:15]:
+    emit('error', l)
+
+# ۳) بخش «What went wrong»
 idx = [i for i, l in enumerate(lines) if 'What went wrong' in l]
 if idx:
-    i = idx[0]
-    for l in lines[i:i + 22]:
+    for l in lines[idx[0]:idx[0] + 14]:
         if l.strip():
             emit('error', l)
-else:
-    key = [l for l in lines if re.search(r'(error:|FAILURE|Caused by|Execution failed)', l, re.I)]
-    for l in (key or [l for l in lines if l.strip()])[-20:]:
+
+if not java_err and not other and not idx:
+    for l in [l for l in lines if l.strip()][-15:]:
         emit('error', l)

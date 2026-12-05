@@ -2236,14 +2236,14 @@
 
     /* دانلود نسخهٔ نصبی اندروید (APK امضاشده) */
     function openApk() {
-      const url = 'https://github.com/navidsad1391-boop/Child/releases/download/apk-v1.0.3/niniyar-1.0.3.apk';
+      const url = 'https://github.com/navidsad1391-boop/Child/releases/download/apk-v1.0.4/niniyar-1.0.4.apk';
       // همان پنجره را باز می‌کنیم؛ WebView اغلب پنجرهٔ جدید را مسدود می‌کند.
       location.assign(url);
     }
 
     // اگر دانلود مستقیم باز نشد، صفحهٔ انتشار مسیر جایگزین است.
     function openApkPage() {
-      location.assign('https://github.com/navidsad1391-boop/Child/releases/tag/apk-v1.0.3');
+      location.assign('https://github.com/navidsad1391-boop/Child/releases/tag/apk-v1.0.4');
     }
 
     /* ---------- کارت اختصاصی خطای دوربین (بعد از تلاش ناموفق) ---------- */
@@ -4723,6 +4723,7 @@
           const empty = $('apEmpty');
           if (prev) { prev.src = url; prev.hidden = false; }
           if (empty) empty.style.display = 'none';
+          const clear = $('albumClear'); if (clear) clear.hidden = false;
           autoMonth();
           toast('عکس آماده است — «ساختن کارت» را بزنید');
         };
@@ -4731,6 +4732,15 @@
       };
       r.onerror = () => toast('خواندن فایل نشد');
       r.readAsDataURL(file);
+    }
+
+    function clearPhoto() {
+      img = null; imgUrl = '';
+      const preview = $('albumPreview');
+      if (preview) { preview.hidden = true; preview.removeAttribute('src'); }
+      const empty = $('apEmpty'); if (empty) empty.style.display = '';
+      const clear = $('albumClear'); if (clear) clear.hidden = true;
+      ['albumFile', 'albumCam'].forEach(id => { const input = $(id); if (input) input.value = ''; });
     }
 
     /* ---------- محاسبهٔ ماه خودکار ---------- */
@@ -5259,7 +5269,7 @@
       }
     }
 
-    return { pick: pickGallery, pickGallery, pickCamera, makeCard, render, shareRecord,
+    return { pick: pickGallery, pickGallery, pickCamera, clearPhoto, makeCard, render, shareRecord,
       get entries() { return entries; } };
   })();
 

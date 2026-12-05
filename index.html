@@ -72,6 +72,15 @@
 
       <div class="card today-card" id="todayCard"></div>
 
+      <div class="card quick-measure">
+        <div class="card-title" style="margin-bottom:8px"><span class="em">⚖️</span> ثبت سریع وزن</div>
+        <div class="qm-row">
+          <input class="input num" id="qmWeight" placeholder="وزن امروز (کیلوگرم)" inputmode="decimal" autocomplete="off">
+          <button class="btn" onclick="Growth.quickAdd()">ثبت</button>
+        </div>
+        <div class="hint" style="margin-top:7px">تاریخ امروز خودکار ثبت می‌شود. برای قد و دور سر به بخش «رشد» بروید.</div>
+      </div>
+
       <div class="card next-vax" id="nextVaxCard"></div>
 
       <div class="card">
@@ -151,7 +160,10 @@
         <div class="card-sub" id="gAgeHint">سن بر اساس تاریخ تولد محاسبه می‌شود.</div>
         <div class="field">
           <label>تاریخ اندازه‌گیری</label>
-          <input type="text" class="input num" id="mDate" placeholder="۱۴۰۴/۰۱/۰۱" inputmode="numeric" autocomplete="off">
+          <div class="date-row">
+            <input type="text" class="input num" id="mDate" placeholder="۱۴۰۴/۰۱/۰۱" inputmode="numeric" autocomplete="off">
+            <button class="date-now" type="button" onclick="Growth.setToday()">امروز</button>
+          </div>
         </div>
         <div class="grid-2">
           <div class="field">
@@ -168,7 +180,7 @@
           <input type="text" class="input num" id="mHead" placeholder="۳۵.۰" inputmode="decimal" autocomplete="off">
         </div>
         <button class="btn block" onclick="Growth.add()">ثبت اندازه</button>
-        <div class="hint" style="margin-top:8px">هر کدام را دارید وارد کنید؛ بقیه می‌توانند خالی بمانند. «۸ کیلو»، «۹۰۰ گرم» و «0.75 متر» هم پذیرفته می‌شود.</div>
+        <div class="hint" style="margin-top:8px">هر کدام را دارید وارد کنید؛ بقیه می‌توانند خالی بمانند. «۸ کیلو»، «۹۰۰ گرم» و «0.75 متر» هم پذیرفته می‌شود.<br>چند اندازه در یک روز مشکلی ندارد — هر کدام رکورد جدا می‌شود.</div>
         <div class="hint">برای نوزاد نارس، سن تصحیح‌شده به‌صورت خودکار در محاسبه زد-اسکور اعمال نمی‌شود؛ با پزشک مشورت کنید.</div>
       </div>
 
@@ -350,6 +362,15 @@
         <div class="card-sub">اگر علت مشخص نشد، این موارد را به ترتیب امتحان و تیک بزنید.</div>
         <div id="cryChecklist"></div>
         <div id="cryCheckProgress" class="hint mt"></div>
+      </div>
+
+      <div class="card">
+        <div class="row between" style="margin-bottom:8px">
+          <div class="card-title" style="margin:0"><span class="em">📈</span> الگوی گریهٔ اخیر</div>
+          <button class="btn tiny ghost" onclick="Cry.clearHistory()">پاک‌کردن</button>
+        </div>
+        <div class="card-sub">روند گریه در چند روز گذشته به شما کمک می‌کند الگو را ببینید (مثلاً گریهٔ شبانه یا بعد از شیر).</div>
+        <div id="cryHistory"></div>
       </div>
 
       <div class="disclaimer">گریهٔ همراه با تب، بی‌حالی، استفراغ مکرر، تنفس تند یا ناله‌ای نیاز به ارزیابی فوری پزشکی دارد.</div>

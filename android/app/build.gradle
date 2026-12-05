@@ -15,16 +15,20 @@ android {
     }
 
     signingConfigs {
-        /* امضای ثابت مایکت: وردپرس‌ها از Secrets می‌آیند — بدون آن‌ها اصلاً بیلد نمی‌کنیم،
-           چون مایکت بیلد بدون امضای ثابت را قبول نمی‌کند. */
+        /* امضای ثابت مایکت: مقادیر از android/signing.properties می‌آیند
+           (در CI از Secrets ساخته می‌شود؛ محلی هم می‌توانید همان فایل را بسازید). */
         release {
-            def s = System.getenv("SIGNING_JSON")
-            if (s) {
-                def j = new groovy.json.JsonSlurper().parseText(s)
-                storeFile file(j.storeFile)
-                storePassword j.storePassword
-                keyAlias j.keyAlias
-                keyPassword j.keyPassword
+            def pfile = rootProject.file('signing.properties')
+            if (!pfile.exists()) pfile = project.file('signing.properties')
+            if (pfile.exists()) {
+                def p = new Properties()
+                pfile.withInputStream { p.load(it) }
+                if (p.storeFile) {
+                    storeFile file(p.storeFile)
+                    storePassword p.storePassword
+                    keyAlias p.keyAlias
+                    keyPassword p.keyPassword
+                }
             }
         }
     }

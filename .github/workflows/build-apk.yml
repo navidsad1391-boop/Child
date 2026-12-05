@@ -59,8 +59,14 @@ jobs:
             echo "mode=generated" >> $GITHUB_OUTPUT
             echo "::warning::Secret امضا تنظیم نشده بود — keystore موقت ساخته شد."
           fi
-          SIGNING_JSON=$(KEYSTORE_PATH="$KS" KS_PASS="$KS_PASS" KEY_ALIAS="$KEY_ALIAS" KEY_PASS="$KEY_PASS" python3 -c "import json,os;print(json.dumps({'storeFile':os.environ['KEYSTORE_PATH'],'storePassword':os.environ['KS_PASS'],'keyAlias':os.environ['KEY_ALIAS'],'keyPassword':os.environ['KEY_PASS']}))")
-          echo "SIGNING_JSON=$SIGNING_JSON" >> $GITHUB_ENV
+          # فایل properties مستقیم در پروژه — از env متغیر JSON مطمئن‌تر است
+          {
+            echo "storeFile=$KS"
+            echo "storePassword=$KS_PASS"
+            echo "keyAlias=$KEY_ALIAS"
+            echo "keyPassword=$KEY_PASS"
+          } > android/signing.properties
+          echo "signing.properties نوشته شد:"; sed 's/Password=.*/Password=***/' android/signing.properties
 
       - name: Signing failed?
         if: steps.sign.outcome != 'success'

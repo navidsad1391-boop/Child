@@ -38,70 +38,73 @@ jobs:
         continue-on-error: true
         env:
           KS_B64: ${{ secrets.MYKET_KEYSTORE_B64 }}
-          KS_PASS: ${{ secrets.MYKET_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.MYKET_KEY_ALIAS }}
-          KEY_PASS: ${{ secrets.MYKET_KEY_PASSWORD }}
+          KS_SECRET_PASS: ${{ secrets.MYKET_KEYSTORE_PASSWORD }}
+          KEY_ALIAS_SECRET: ${{ secrets.MYKET_KEY_ALIAS }}
+          KEY_PASS_SECRET: ${{ secrets.MYKET_KEY_PASSWORD }}
         run: |
           set -e
           mkdir -p "$RUNNER_TEMP/ks"
           KS="$RUNNER_TEMP/ks/release.jks"
+          ALIAS="niniyar"
           if [ -n "$KS_B64" ]; then
             printf '%s' "$KS_B64" | base64 -d > "$KS"
+            PASS="$KS_SECRET_PASS"
+            ALIAS="$KEY_ALIAS_SECRET"
+            KPASS="$KEY_PASS_SECRET"
             echo "mode=secret" >> $GITHUB_OUTPUT
-            echo "امضا: keystore از Secretها (ثابت — مناسب مایکت)"
+            echo "امضا: keystore ثابت از Secrets (مناسب مایکت)"
           else
             PASS="niniyar-$(openssl rand -hex 8)"
-            keytool -genkeypair -keystore "$KS" -alias niniyar \
+            KPASS="$PASS"
+            keytool -genkeypair -keystore "$KS" -alias "$ALIAS" \
               -keyalg RSA -keysize 2048 -validity 10950 \
-              -storepass "$PASS" -keypass "$PASS" \
+              -storepass "$PASS" -keypass "$KPASS" \
               -dname "CN=Niniyar, OU=Baby Care, O=Niniyar, L=Tehran, C=IR"
-            KS_PASS="$PASS"; KEY_ALIAS="niniyar"; KEY_PASS="$PASS"
             echo "mode=generated" >> $GITHUB_OUTPUT
-            echo "::warning::Secret امضا تنظیم نشده بود — keystore موقت ساخته شد."
+            echo "::warning::Secret امضا تنظیم نشده بود — کلید موقت ساخته شد."
           fi
-          # فایل properties مستقیم در پروژه — از env متغیر JSON مطمئن‌تر است
           {
-            echo "storeFile=$KS"
-            echo "storePassword=$KS_PASS"
-            echo "keyAlias=$KEY_ALIAS"
-            echo "keyPassword=$KEY_PASS"
-          } > android/signing.properties
-          echo "signing.properties نوشته شد:"; sed 's/Password=.*/Password=***/' android/signing.properties
-          echo "org.gradle.warning.mode=all" >> android/gradle.properties
+            echo "KS_FILE=$KS"
+            echo "KS_PASS=$PASS"
+            echo "KEY_ALIAS=$ALIAS"
+            echo "KEY_PASS=$KPASS"
+          } >> $GITHUB_ENV
+          keytool -list -keystore "$KS" -storepass "$PASS" | tail -3
 
       - name: Signing failed?
         if: steps.sign.outcome != 'success'
         run: |
-          echo "::error::مرحلهٔ امضا شکست خورد — جزئیات در لاگ همان step"
+          echo "::error::ساخت کلید امضا شکست خورد — جزئیات در لاگ همان step"
           exit 1
 
-      - name: Build release APK
+      - name: Build unsigned APK
         run: |
           set +e
-          gradle -p android --no-daemon --stacktrace assembleRelease \
-            -PversionName="${{ inputs.version_name }}" \
-            -PversionCode="${{ inputs.version_code }}" > build.log 2>&1
+          gradle -p android --no-daemon assembleRelease > build.log 2>&1
           CODE=$?
           set -e
           if [ $CODE -ne 0 ]; then
             python3 .github/workflows/report_build.py build.log || true
-            if ! grep -q '::error::' build.log; then
-              tail -25 build.log | while IFS= read -r l; do
-                printf '::error::%s\n' "${l//'%'/'%25'}"
-              done
-            fi
             exit 1
           fi
-          echo "::notice::APK ساخته شد"
-          tail -5 build.log
+          echo "::notice::بیلد تمام شد"
+          find android -name "*.apk"
 
-      - name: Collect APK
+      - name: Sign APK
         run: |
-          APK=$(find android -name "*.apk" -type f | head -1)
-          test -n "$APK"
-          echo "found: $APK"
-          cp "$APK" "niniyar-${{ inputs.version_name }}.apk"
-          ls -la niniyar-*.apk
+          set -e
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* 2>/dev/null | sort -V | tail -1)
+          echo "build-tools: $BT"
+          SRC=$(find android -name "*release*.apk" ! -name "*unsigned*" | head -1)
+          if [ -z "$SRC" ]; then SRC=$(find android -name "*.apk" | head -1); fi
+          echo "src: $SRC"
+          OUT="niniyar-${{ inputs.version_name }}.apk"
+          "$BT/zipalign" -f -p 4 "$SRC" aligned.apk
+          "$BT/apksigner" sign --ks "$KS_FILE" --ks-key-alias "$KEY_ALIAS" \
+            --ks-pass "pass:$KS_PASS" --key-pass "pass:$KEY_PASS" \
+            --out "$OUT" aligned.apk
+          "$BT/apksigner" verify --print-certs "$OUT" | head -6
+          ls -la "$OUT"
 
       - uses: actions/upload-artifact@v4
         with:

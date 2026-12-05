@@ -10,33 +10,15 @@ android {
         applicationId "ir.niniyar.app"
         minSdk 21
         targetSdk 34
-        versionCode (project.findProperty('versionCode') ?: '1').toInteger()
-        versionName (project.findProperty('versionName') ?: '1.0.0')
+        versionCode 1
+        versionName "1.0.0"
     }
 
-    signingConfigs {
-        /* امضای ثابت مایکت: مقادیر از android/signing.properties می‌آیند
-           (در CI از Secrets ساخته می‌شود؛ محلی هم می‌توانید همان فایل را بسازید). */
-        release {
-            def pfile = rootProject.file('signing.properties')
-            if (!pfile.exists()) pfile = project.file('signing.properties')
-            if (pfile.exists()) {
-                def p = new Properties()
-                pfile.withInputStream { p.load(it) }
-                if (p.storeFile) {
-                    storeFile file(p.storeFile)
-                    storePassword p.storePassword
-                    keyAlias p.keyAlias
-                    keyPassword p.keyPassword
-                }
-            }
-        }
-    }
-
+    /* APK بدون امضا ساخته می‌شود و در CI با apksigner امضا می‌شود
+       (امضا با کلید ثابت مایکت — از Secrets). */
     buildTypes {
         release {
             minifyEnabled false
-            signingConfig signingConfigs.release
         }
     }
 
@@ -51,5 +33,4 @@ dependencies {
     implementation 'androidx.appcompat:appcompat:1.6.1'
     implementation 'com.google.android.material:material:1.11.0'
     implementation 'androidx.swiperefreshlayout:swiperefreshlayout:1.1.0'
-    implementation 'androidx.webkit:webkit:1.10.0'
 }

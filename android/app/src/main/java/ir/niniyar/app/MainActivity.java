@@ -23,6 +23,13 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceError;
+import android.webkit.WebResourceResponse;
+import android.graphics.Bitmap;
+import android.widget.TextView;
+import android.widget.Button;
+import java.text.NumberFormat;
+import java.util.Locale;
 import android.widget.Toast;
 import android.net.http.SslError;
 import android.widget.ProgressBar;
@@ -58,6 +65,10 @@ public class MainActivity extends AppCompatActivity {
 
     private WebView web;
     private ProgressBar bar;
+    private View loadingOverlay;
+    private TextView loadingMessage, loadingPercent;
+    private Button retryButton;
+    private boolean loadFailed;
     /** درخواست معلق WebView تا وقتی کاربر به پنجرهٔ اندروید جواب بدهد */
     private PermissionRequest pendingRequest;
 
@@ -70,15 +81,43 @@ public class MainActivity extends AppCompatActivity {
         setContentView(R.layout.activity_main);
         web = findViewById(R.id.web);
         bar = findViewById(R.id.bar);
+        loadingOverlay = findViewById(R.id.loadingOverlay);
+        loadingMessage = findViewById(R.id.loadingMessage);
+        loadingPercent = findViewById(R.id.loadingPercent);
+        retryButton = findViewById(R.id.retryButton);
+        retryButton.setOnClickListener(v -> web.loadUrl(HOME_URL));
 
         setupWebView();
 
 
-        if (savedInstanceState == null) {
-            web.loadUrl(HOME_URL);
-        } else {
-            web.restoreState(savedInstanceState);
-        }
+        // Reload on recreation so the overlay never waits for a restored page that emits no callbacks.
+        web.loadUrl(HOME_URL);
+    }
+
+    private void showLoading() {
+        loadFailed = false;
+        web.setVisibility(View.INVISIBLE);
+        loadingOverlay.setVisibility(View.VISIBLE);
+        loadingMessage.setText(R.string.loading_message);
+        retryButton.setVisibility(View.GONE);
+        bar.setVisibility(View.VISIBLE);
+        loadingPercent.setVisibility(View.VISIBLE);
+        updateProgress(0);
+    }
+
+    private void updateProgress(int progress) {
+        bar.setProgress(progress);
+        loadingPercent.setText(NumberFormat.getIntegerInstance(new Locale("fa")).format(progress) + "٪");
+    }
+
+    private void showLoadError() {
+        loadFailed = true;
+        web.setVisibility(View.INVISIBLE);
+        loadingOverlay.setVisibility(View.VISIBLE);
+        loadingMessage.setText(R.string.load_error);
+        bar.setVisibility(View.GONE);
+        loadingPercent.setVisibility(View.GONE);
+        retryButton.setVisibility(View.VISIBLE);
     }
 
     private void setupWebView() {
@@ -127,23 +166,47 @@ public class MainActivity extends AppCompatActivity {
             }
 
             @Override
+            public void onPageStarted(WebView view, String url, Bitmap favicon) {
+                if (url != null && url.startsWith("chrome-error:")) showLoadError();
+                else showLoading();
+            }
+
+            @Override
             public void onPageFinished(WebView view, String url) {
-                bar.setVisibility(View.GONE);
+                if (url != null && url.startsWith("chrome-error:")) showLoadError();
+                if (!loadFailed) {
+                    loadingOverlay.setVisibility(View.GONE);
+                    view.setVisibility(View.VISIBLE);
+                }
+            }
+
+            @Override
+            public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
+                if (request.isForMainFrame()) showLoadError();
+            }
+
+            @SuppressWarnings("deprecation")
+            @Override
+            public void onReceivedError(WebView view, int code, String description, String failingUrl) {
+                if (Build.VERSION.SDK_INT < 23 && failingUrl != null && failingUrl.equals(view.getUrl())) showLoadError();
+            }
+
+            @Override
+            public void onReceivedHttpError(WebView view, WebResourceRequest request, WebResourceResponse response) {
+                if (request.isForMainFrame() && response.getStatusCode() >= 400) showLoadError();
             }
 
             @Override
             public void onReceivedSslError(WebView view, SslErrorHandler handler, SslError error) {
-                // گواهی نامعتبر = هیچ‌وقت ادامه نده
                 handler.cancel();
-                bar.setVisibility(View.GONE);
+                if (error.getUrl() != null && error.getUrl().equals(view.getUrl())) showLoadError();
             }
         });
 
         web.setWebChromeClient(new WebChromeClient() {
             @Override
             public void onProgressChanged(WebView view, int p) {
-                bar.setVisibility(p < 100 ? View.VISIBLE : View.GONE);
-                bar.setProgress(p);
+                if (!loadFailed && loadingOverlay.getVisibility() == View.VISIBLE) updateProgress(p);
             }
 
             @Override

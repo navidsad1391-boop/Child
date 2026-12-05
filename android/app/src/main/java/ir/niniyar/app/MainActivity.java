@@ -16,6 +16,8 @@ import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.webkit.WebResourceRequest;
+import android.widget.Toast;
 import android.net.http.SslError;
 import android.widget.ProgressBar;
 
@@ -88,17 +90,28 @@ public class MainActivity extends AppCompatActivity {
         WebView.setWebContentsDebuggingEnabled(false);
 
         web.setWebViewClient(new WebViewClient() {
+            private boolean handleNavigation(Uri uri) {
+                if ("https".equalsIgnoreCase(uri.getScheme()) &&
+                        "navidsad1391-boop.github.io".equalsIgnoreCase(uri.getHost())) {
+                    return false;
+                }
+                if (!"https".equalsIgnoreCase(uri.getScheme())) return true;
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, uri));
+                } catch (Exception e) {
+                    Toast.makeText(MainActivity.this, "برنامه‌ای برای باز کردن دانلود پیدا نشد", Toast.LENGTH_LONG).show();
+                }
+                return true;
+            }
+
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, String url) {
-                if (url.startsWith("https://navidsad1391-boop.github.io/")
-                        || url.startsWith("http://navidsad1391-boop.github.io/")) {
-                    return false;   // داخل خود اپ بمان
-                }
-                // لینک‌های بیرونی (مایکت، ایمیل…) با مرورگر گوشی باز شوند
-                try {
-                    startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
-                } catch (Exception ignored) { }
-                return true;
+                return handleNavigation(Uri.parse(url));
+            }
+
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                return request.isForMainFrame() && handleNavigation(request.getUrl());
             }
 
             @Override

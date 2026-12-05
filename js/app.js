@@ -2227,7 +2227,8 @@
       const g = permSteps();
       if (!g) return '';
       const install = g.apk ? '<div class="cd-install"><div class="ci-t"><b>📲 نسخهٔ نصبی نی‌نی‌یار</b></div>' +
-        '<button class="btn tiny cd-act" onclick="Jaundice.openApk()">💾 دانلود APK</button></div>' : '';
+        '<button class="btn tiny cd-act" onclick="Jaundice.openApk()">💾 دانلود APK</button>' +
+        '<button class="btn tiny ghost" onclick="Jaundice.openApkPage()">صفحهٔ دانلود</button></div>' : '';
       return install + '<div class="cd-head"><span class="cd-ic">' + g.icon + '</span>' +
         '<div class="cd-tt"><b>' + g.title + '</b><small>' + g.body + '</small></div></div>' +
         '<ol class="cd-steps">' + g.steps.map(x => '<li>' + x + '</li>').join('') + '</ol>';
@@ -2235,12 +2236,14 @@
 
     /* دانلود نسخهٔ نصبی اندروید (APK امضاشده) */
     function openApk() {
-      const url = 'https://github.com/navidsad1391-boop/Child/releases/download/apk-v1.0.2/niniyar-1.0.2.apk';
-      try {
-        const w = global.open(url, '_blank');
-        if (!w) location.href = url;
-      } catch (e) { location.href = url; }
-      toast('نسخهٔ نصبی: صفحهٔ دانلود باز شد');
+      const url = 'https://github.com/navidsad1391-boop/Child/releases/download/apk-v1.0.3/niniyar-1.0.3.apk';
+      // همان پنجره را باز می‌کنیم؛ WebView اغلب پنجرهٔ جدید را مسدود می‌کند.
+      location.assign(url);
+    }
+
+    // اگر دانلود مستقیم باز نشد، صفحهٔ انتشار مسیر جایگزین است.
+    function openApkPage() {
+      location.assign('https://github.com/navidsad1391-boop/Child/releases/tag/apk-v1.0.3');
     }
 
     /* ---------- کارت اختصاصی خطای دوربین (بعد از تلاش ناموفق) ---------- */
@@ -2691,7 +2694,7 @@
       evaluate, fillNow, renderZone, setTab, toggleCamera, flipCamera,
       scanOnce, calibrate, evaluateFromCamera, stopCamera,
       renderCamDiag, camError, envInfo, cameraPermissionState, showCamFailCard,
-      permSteps, permCardHtml, openApk, browserName, isStandalone, HOSTS, BROWSERS, chromeDeepLink,
+      permSteps, permCardHtml, openApk, openApkPage, browserName, isStandalone, HOSTS, BROWSERS, chromeDeepLink,
     };
   })();
 

@@ -25,12 +25,13 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
       # ------------------------------------------------------------------
-      # امضا
-      # اگر Secretهای امضا تنظیم شده باشند → همان keystore ثابت استفاده می‌شود
-      # (برای انتشار در مایکت لازم است، چون مایکت امضای ثابت می‌خواهد).
-      # اگر تنظیم نشده باشند → یک keystore ساخته می‌شود و به‌عنوان artifact
-      # ذخیره می‌شود تا APK نصب‌شدنی تحویل داده شود.
+      # امضا: اگر Secretها باشند → keystore ثابت (لازم برای مایکت)
+      # اگر نباشند → keystore موقت ساخته و به‌عنوان artifact ذخیره می‌شود
       # ------------------------------------------------------------------
       - name: Prepare signing
         id: sign
@@ -47,16 +48,16 @@ jobs:
           if [ -n "$KS_B64" ]; then
             printf '%s' "$KS_B64" | base64 -d > "$KS"
             echo "mode=secret" >> $GITHUB_OUTPUT
-            echo "امضا: keystore از Secretها خوانده شد (ثابت — مناسب مایکت)"
+            echo "امضا: keystore از Secretها (ثابت — مناسب مایکت)"
           else
             PASS="niniyar-$(openssl rand -hex 8)"
-            keytool -genkeypair -v -keystore "$KS" -alias niniyar \
+            keytool -genkeypair -keystore "$KS" -alias niniyar \
               -keyalg RSA -keysize 2048 -validity 10950 \
               -storepass "$PASS" -keypass "$PASS" \
               -dname "CN=Niniyar, OU=Baby Care, O=Niniyar, L=Tehran, C=IR"
             KS_PASS="$PASS"; KEY_ALIAS="niniyar"; KEY_PASS="$PASS"
             echo "mode=generated" >> $GITHUB_OUTPUT
-            echo "::warning::Secret امضا تنظیم نشده بود — keystore موقت ساخته شد. برای انتشار در مایکت Secretها را اضافه کنید."
+            echo "::warning::Secret امضا تنظیم نشده بود — keystore موقت ساخته شد."
           fi
           SIGNING_JSON=$(KEYSTORE_PATH="$KS" KS_PASS="$KS_PASS" KEY_ALIAS="$KEY_ALIAS" KEY_PASS="$KEY_PASS" python3 -c "import json,os;print(json.dumps({'storeFile':os.environ['KEYSTORE_PATH'],'storePassword':os.environ['KS_PASS'],'keyAlias':os.environ['KEY_ALIAS'],'keyPassword':os.environ['KEY_PASS']}))")
           echo "SIGNING_JSON=$SIGNING_JSON" >> $GITHUB_ENV
@@ -64,28 +65,24 @@ jobs:
       - name: Signing failed?
         if: steps.sign.outcome != 'success'
         run: |
-          echo "::error::مرحلهٔ امضا شکست خورد — جزئیات در لاگ همین step"
+          echo "::error::مرحلهٔ امضا شکست خورد — جزئیات در لاگ همان step"
           exit 1
 
       - name: Build release APK
         run: |
-          set -o pipefail
-          cd android
-          which gradle java || true
-          java -version || true
-          gradle --version || true
-          gradle wrapper --gradle-version 8.9 --no-daemon 2>&1 | tail -5
           set +e
-          ./gradlew --no-daemon --stacktrace assembleRelease \
+          gradle -p android --no-daemon --stacktrace assembleRelease \
             -PversionName="${{ inputs.version_name }}" \
             -PversionCode="${{ inputs.version_code }}" > build.log 2>&1
           CODE=$?
           set -e
           if [ $CODE -ne 0 ]; then
-            python3 "$GITHUB_WORKSPACE/.github/workflows/report_build.py" build.log || {
-              echo "::error::گزارش‌گر هم خطا داد — ۲۰ خط آخر لاگ:"
-              tail -20 build.log | while IFS= read -r l; do echo "::error::${l//'%'/'%25'}"; done
-            }
+            python3 .github/workflows/report_build.py build.log || true
+            if ! grep -q '::error::' build.log; then
+              tail -25 build.log | while IFS= read -r l; do
+                printf '::error::%s\n' "${l//'%'/'%25'}"
+              done
+            fi
             exit 1
           fi
           echo "::notice::APK ساخته شد"

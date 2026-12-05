@@ -8,11 +8,11 @@ on:
       version_name:
         description: 'نسخه (مثلاً 1.0.1)'
         required: false
-        default: '1.0.0'
+        default: '1.0.5'
       version_code:
         description: 'کد نسخه (عدد صحیح، هر بار بیشتر شود)'
         required: false
-        default: '1'
+        default: '6'
 
 permissions:
   contents: write   # برای ساختن Release و آپلود APK
@@ -20,7 +20,16 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      VERSION_NAME: ${{ inputs.version_name }}
+      VERSION_CODE: ${{ inputs.version_code }}
     steps:
+      - name: Validate release version
+        run: |
+          if ! [[ "$VERSION_NAME" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || ! [[ "$VERSION_CODE" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::شمارهٔ نسخه یا کد نسخه نامعتبر است."
+            exit 1
+          fi
       - uses: actions/checkout@v5
 
       - uses: actions/setup-java@v5
@@ -32,53 +41,31 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      # ------------------------------------------------------------------
-      # امضا: اگر Secretها باشند → keystore ثابت (لازم برای مایکت)
-      # اگر نباشند → keystore موقت ساخته و به‌عنوان artifact ذخیره می‌شود
-      # ------------------------------------------------------------------
+      # انتشار فقط با کلید ثابت: تولید کلید موقت، به‌روزرسانی را خراب می‌کند.
       - name: Prepare signing
-        id: sign
-        continue-on-error: true
         env:
           KS_B64: ${{ secrets.MYKET_KEYSTORE_B64 }}
           KS_SECRET_PASS: ${{ secrets.MYKET_KEYSTORE_PASSWORD }}
           KEY_ALIAS_SECRET: ${{ secrets.MYKET_KEY_ALIAS }}
           KEY_PASS_SECRET: ${{ secrets.MYKET_KEY_PASSWORD }}
+          EXPECTED_CERT: ${{ secrets.MYKET_SIGNING_CERT_SHA256 }}
         run: |
-          set -e
+          set -eu
+          if [ -z "$KS_B64" ] || [ -z "$KS_SECRET_PASS" ] || [ -z "$KEY_ALIAS_SECRET" ] || [ -z "$KEY_PASS_SECRET" ] || [ -z "$EXPECTED_CERT" ]; then
+            echo "::error::کلید ثابت و اثرانگشت امضا تنظیم نشده‌اند؛ ساخت نسخهٔ انتشار متوقف شد."
+            exit 1
+          fi
           mkdir -p "$RUNNER_TEMP/ks"
           KS="$RUNNER_TEMP/ks/release.jks"
-          ALIAS="niniyar"
-          if [ -n "$KS_B64" ]; then
-            printf '%s' "$KS_B64" | base64 -d > "$KS"
-            PASS="$KS_SECRET_PASS"
-            ALIAS="$KEY_ALIAS_SECRET"
-            KPASS="$KEY_PASS_SECRET"
-            echo "mode=secret" >> $GITHUB_OUTPUT
-            echo "امضا: keystore ثابت از Secrets (مناسب مایکت)"
-          else
-            PASS="niniyar-$(openssl rand -hex 8)"
-            KPASS="$PASS"
-            keytool -genkeypair -keystore "$KS" -alias "$ALIAS" \
-              -keyalg RSA -keysize 2048 -validity 10950 \
-              -storepass "$PASS" -keypass "$KPASS" \
-              -dname "CN=Niniyar, OU=Baby Care, O=Niniyar, L=Tehran, C=IR"
-            echo "mode=generated" >> $GITHUB_OUTPUT
-            echo "::warning::Secret امضا تنظیم نشده بود — کلید موقت ساخته شد."
-          fi
+          printf '%s' "$KS_B64" | base64 -d > "$KS"
+          keytool -list -keystore "$KS" -storepass "$KS_SECRET_PASS" -alias "$KEY_ALIAS_SECRET" > /dev/null
           {
             echo "KS_FILE=$KS"
-            echo "KS_PASS=$PASS"
-            echo "KEY_ALIAS=$ALIAS"
-            echo "KEY_PASS=$KPASS"
-          } >> $GITHUB_ENV
-          keytool -list -keystore "$KS" -storepass "$PASS" | tail -3
-
-      - name: Signing failed?
-        if: steps.sign.outcome != 'success'
-        run: |
-          echo "::error::ساخت کلید امضا شکست خورد — جزئیات در لاگ همان step"
-          exit 1
+            echo "KS_PASS=$KS_SECRET_PASS"
+            echo "KEY_ALIAS=$KEY_ALIAS_SECRET"
+            echo "KEY_PASS=$KEY_PASS_SECRET"
+            echo "EXPECTED_CERT=$EXPECTED_CERT"
+          } >> "$GITHUB_ENV"
 
       - name: Build unsigned APK
         run: |
@@ -101,12 +88,24 @@ jobs:
           SRC=$(find android -name "*release*.apk" ! -name "*unsigned*" | head -1)
           if [ -z "$SRC" ]; then SRC=$(find android -name "*.apk" | head -1); fi
           echo "src: $SRC"
-          OUT="niniyar-${{ inputs.version_name }}.apk"
+          OUT="niniyar-$VERSION_NAME.apk"
           "$BT/zipalign" -f -p 4 "$SRC" aligned.apk
           "$BT/apksigner" sign --ks "$KS_FILE" --ks-key-alias "$KEY_ALIAS" \
             --ks-pass "pass:$KS_PASS" --key-pass "pass:$KEY_PASS" \
             --out "$OUT" aligned.apk
-          "$BT/apksigner" verify --print-certs "$OUT" | head -6
+          "$BT/apksigner" verify --print-certs "$OUT" > "$RUNNER_TEMP/cert.txt"
+          ACTUAL_CERT=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/cert.txt" | tr -d ':' | tr '[:upper:]' '[:lower:]')
+          EXPECTED=$(printf '%s' "$EXPECTED_CERT" | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')
+          if [ ${#ACTUAL_CERT} -ne 64 ] || [ "$ACTUAL_CERT" != "$EXPECTED" ]; then
+            echo "::error::اثر انگشت کلید امضا با کلید ثابت مورد انتظار یکسان نیست."
+            exit 1
+          fi
+          BADGING=$("$BT/aapt" dump badging "$OUT" | head -1)
+          case "$BADGING" in *"versionCode='$VERSION_CODE'"*"versionName='$VERSION_NAME'"*) ;; *)
+            echo "::error::نسخهٔ APK با ورودی ساخت مطابقت ندارد؛ android/app/build.gradle را اصلاح کنید."
+            exit 1 ;;
+          esac
+          echo "CERT_SHA256=$ACTUAL_CERT" >> "$GITHUB_ENV"
           ls -la "$OUT"
 
       - uses: actions/upload-artifact@v5
@@ -121,32 +120,28 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -e
-          TAG="apk-v${{ inputs.version_name }}"
-          APK="niniyar-${{ inputs.version_name }}.apk"
+          TAG="apk-v$VERSION_NAME"
+          APK="niniyar-$VERSION_NAME.apk"
           SHA=$(sha256sum "$APK" | cut -d' ' -f1)
           SIZE=$(stat -c%s "$APK")
           {
-            echo "نسخهٔ نصبی نی‌نی‌یار — ${{ inputs.version_name }} (build ${{ inputs.version_code }})"
+            echo "نسخهٔ نصبی نی‌نی‌یار — $VERSION_NAME (build $VERSION_CODE)"
             echo ""
             echo "📲 **نصب:** فایل \`$APK\` را روی گوشی اندروید نصب کنید."
             echo ""
-            echo "- نسخه: ${{ inputs.version_name }} (code ${{ inputs.version_code }})"
+            echo "- نسخه: $VERSION_NAME (code $VERSION_CODE)"
             echo "- حجم: $((SIZE/1024)) کیلوبایت"
             echo "- SHA-256: \`$SHA\`"
             echo ""
-            if [ "${{ steps.sign.outputs.mode }}" = "secret" ]; then
-              echo "امضا: کلید ثابت پروژه (قابل انتشار در مایکت) ✅"
-            else
-              echo "⚠️ امضا با کلید موقت: برای نصب مستقیم روی گوشی مناسب است؛"
-              echo "برای انتشار در مایکت Secretهای کلید را تنظیم و دوباره بیلد کنید."
-            fi
+            echo "اثر انگشت گواهی امضا (SHA-256): \`$CERT_SHA256\`"
             echo ""
             echo "**دسترسی‌ها:** دوربین (سنجش زردی، عکس ماهانه) و میکروفون (تشخیص گریه) — بار اول اندروید می‌پرسد → Allow."
           } > release-notes.md
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release delete "$TAG" --yes
+            echo "::error::این نسخه قبلاً منتشر شده است؛ نسخهٔ جدید انتخاب کنید."
+            exit 1
           fi
           gh release create "$TAG" "$APK" \
-            --title "نی‌نی‌یار ${{ inputs.version_name }} — نسخهٔ اندروید" \
+            --title "نی‌نی‌یار $VERSION_NAME — نسخهٔ اندروید" \
             --notes-file release-notes.md
           echo "::notice::Release ساخته شد: $TAG"

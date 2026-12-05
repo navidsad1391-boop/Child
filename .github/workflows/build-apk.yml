@@ -71,27 +71,17 @@ jobs:
           set +e
           ./gradlew --no-daemon --stacktrace assembleRelease \
             -PversionName="${{ inputs.version_name }}" \
-            -PversionCode="${{ inputs.version_code }}" > ../build.log 2>&1
+            -PversionCode="${{ inputs.version_code }}" > build.log 2>&1
           CODE=$?
           set -e
           if [ $CODE -ne 0 ]; then
-            python3 - <<'PYEOF'
-          import re
-          txt = open('../build.log', encoding='utf-8', errors='replace').read()
-          lines = [l.rstrip() for l in txt.splitlines() if l.strip()]
-          # خطوط مهم: خطا، علت، و راهنمای گِرِدل
-          key = [l for l in lines if re.search(r'(error:|FAILURE|What went wrong|Caused by|Execution failed|> )', l, re.I)]
-          picked = (key or lines)[-25:]
-          for l in picked:
-              safe = l.replace('%', '%25').replace('\r', '')[:400]
-              print('::error::' + safe)
-          print('---- tail ----')
-          print('\n'.join(lines[-40:]))
-          PYEOF
+            python3 .github/workflows/report_build.py build.log
+            echo "----- tail -----"
+            tail -40 build.log
             exit 1
           fi
           echo "::notice::APK ساخته شد"
-          tail -5 ../build.log
+          tail -5 build.log
 
       - name: Collect APK
         run: |

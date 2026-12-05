@@ -178,7 +178,7 @@
     if (view === 'growth') { Growth.initDates(); Growth.redraw(); Growth.renderList(); Growth.renderZ(); Growth.renderVelocity(); Growth.renderStatus(); }
     if (view === 'vaccine') Vaccines.render();
     if (view === 'jaundice') { Jaundice.renderZone(); Jaundice.setTab(currentJTab || 'camera', true); }
-    if (view === 'cry') { Cry.setTab(currentCTab || 'mic'); }
+    if (view === 'cry') { Cry.setTab(currentCTab || 'mic'); Cry.renderHistory(); }
     if (view === 'sleep') { Sleep.render(); Lullaby.render(); renderWhiteNoise(); renderSleepChart(); }
     if (view === 'feed') Feed.render();
     if (view === 'sync') Sync.render();
@@ -187,7 +187,10 @@
 
   /* ---------- modals ---------- */
   function openModal(id) { $(id).classList.add('open'); }
-  function closeModal(id) { $(id).classList.remove('open'); }
+  function closeModal(id) {
+    const el = $(id);
+    if (el) el.classList.remove('open');
+  }
 
   /* ---------- theme ---------- */
   function applyTheme(dark) {
@@ -646,6 +649,35 @@
       return j;
     }
 
+    /* ثبت سریع وزن از صفحهٔ خانه */
+    function quickAdd() {
+      const inp = $('qmWeight');
+      if (!inp) return;
+      const v = num(inp.value);
+      if (isNaN(v) || v <= 0) return toast('وزن را درست وارد کنید');
+      const t = Jalali.today();
+      const now = new Date();
+      state.measures.push({
+        date: { jy: t.jy, jm: t.jm, jd: t.jd },
+        weight: v, height: null, head: null,
+        at: now.getHours() * 60 + now.getMinutes(),
+      });
+      state.measures.sort((a, b) => (Jalali.toJDN(a.date) - Jalali.toJDN(b.date)) || ((a.at || 0) - (b.at || 0)));
+      save();
+      inp.value = '';
+      toast('⚖️ ' + fa(v.toFixed(2)) + ' کیلو ثبت شد');
+      renderHome();
+      if (current === 'growth') { redraw(); renderList(); renderZ(); renderVelocity(); renderStatus(); }
+    }
+
+    /* دکمهٔ «امروز»: تاریخ را به امروز برگردان */
+    function setToday() {
+      const t = Jalali.today();
+      const inp = $('mDate');
+      if (inp) inp.value = fa(t.jy) + '/' + fa(String(t.jm).padStart(2, '0')) + '/' + fa(String(t.jd).padStart(2, '0'));
+      toast('تاریخ = امروز');
+    }
+
     function add() {
       const d = parseDate($('mDate').value);
       if (!d) return toast('تاریخ را به شکل ۱۴۰۴/۰۱/۰۱ وارد کنید');
@@ -670,14 +702,113 @@
         if (ageD < 0) return toast('تاریخ اندازه‌گیری نمی‌تواند قبل از تولد باشد');
         if (ageD > 12 * 365.25) return toast('تاریخ اندازه‌گیری بیش از ۱۲ سال از تولد فاصله دارد');
       }
-      const dup = state.measures.findIndex(m => m.date.jy === d.jy && m.date.jm === d.jm && m.date.jd === d.jd);
-      const rec = { date: d, weight: isNaN(w) ? null : w, height: isNaN(h) ? null : h, head: isNaN(hd) ? null : hd };
-      if (dup >= 0) state.measures[dup] = rec; else state.measures.push(rec);
-      state.measures.sort((a, b) => Jalali.toJDN(a.date) - Jalali.toJDN(b.date));
+      /* ادغام فقط وقتی که «همان اندازه» دوباره وارد شده باشد:
+         - اگر در همان تاریخ رکوردی هست که همان فیلدها را دارد → به‌روزرسانی (اصلاح اشتباه)
+         - اگر فیلدهای تازه‌ای دارد که رکورد قبلی نداشت → همان رکورد تکمیل می‌شود
+         - ولی اگر رکورد قبلی مقدار داشت و کاربر مقدار «متفاوت» وارد می‌کند،
+           این یک اندازه‌گیری تازه است و رکورد جدید ساخته می‌شود (نه بازنویسی)
+         این‌طوری سه بار ثبت در یک روز، سه رکورد می‌شود — نه یکی. */
+      const sameDay = state.measures.filter(m =>
+        m.date.jy === d.jy && m.date.jm === d.jm && m.date.jd === d.jd);
+
+      const fields = ['weight', 'height', 'head'];
+      const incoming = { weight: isNaN(w) ? null : w, height: isNaN(h) ? null : h, head: isNaN(hd) ? null : hd };
+
+      /* قاعدهٔ روشن:
+         ۱) اگر رکوردی در همان روز هست که «دقیقاً همهٔ» مقادیر ورودی را دارد
+            → تکراری است، هیچ کاری نکن (پیام «قبلاً ثبت شده»)
+         ۲) اگر رکوردی هست که همهٔ مقادیر ورودی را ندارد ولی هیچ تناقضی هم ندارد
+            → رکورد را تکمیل کن (مثلاً وزن ثبت بود، حالا قد هم آمده)
+         ۳) وگرنه → رکورد تازه بساز
+         تناقض = فیلدی که هم در رکورد هست و هم در ورودی، ولی مقدارش فرق دارد. */
+      let exactDup = false, target = -1;
+
+      // ۱) تکراری دقیق؟
+      for (let i = sameDay.length - 1; i >= 0 && !exactDup; i--) {
+        const m = sameDay[i];
+        let allMatch = true, anyValue = false;
+        for (const f of fields) {
+          const has = m[f] != null, inc = incoming[f] != null;
+          if (has) anyValue = true;
+          if (has && inc && Math.abs(m[f] - incoming[f]) > 1e-9) { allMatch = false; break; }
+          if (inc && !has) { allMatch = false; break; }
+        }
+        if (allMatch && anyValue) exactDup = true;
+      }
+
+      // ۲) قابل تکمیل؟
+      if (!exactDup) {
+        for (let i = sameDay.length - 1; i >= 0; i--) {
+          const m = sameDay[i];
+          let conflict = false, fillable = false, overlap = false;
+          for (const f of fields) {
+            const has = m[f] != null, inc = incoming[f] != null;
+            if (has && inc) {
+              overlap = true;
+              if (Math.abs(m[f] - incoming[f]) > 1e-9) { conflict = true; break; }
+            } else if (!has && inc) {
+              fillable = true;
+            }
+          }
+          // فقط اگر فیلد مشترکِ هم‌مقدار دارد یا فیلدهای تازه را پر می‌کند
+          if (!conflict && fillable && (overlap || !state.measures.some(x => x.at))) {
+            target = state.measures.indexOf(m);
+            break;
+          }
+          if (!conflict && fillable) { target = state.measures.indexOf(m); break; }
+        }
+      }
+
+      if (exactDup) {
+        toast('این اندازه قبلاً در این تاریخ ثبت شده');
+        return;
+      }
+
+      if (target >= 0) {
+        // تکمیل رکورد ناقص همان روز (مثلاً وزن ثبت شده بود، حالا قد هم می‌دهد)
+        for (const f of fields) {
+          if (incoming[f] != null) state.measures[target][f] = incoming[f];
+        }
+      } else {
+        // اندازه‌گیری تازه — حتی اگر همان روز باشد
+        const now = new Date();
+        state.measures.push({
+          date: { jy: d.jy, jm: d.jm, jd: d.jd },
+          weight: incoming.weight,
+          height: incoming.height,
+          head: incoming.head,
+          at: now.getHours() * 60 + now.getMinutes(),   // برای تفکیک چند اندازه در یک روز
+        });
+      }
+
+      state.measures.sort((a, b) => (Jalali.toJDN(a.date) - Jalali.toJDN(b.date)) || ((a.at || 0) - (b.at || 0)));
       save();
       ['mWeight', 'mHeight', 'mHead'].forEach(id => $(id).value = '');
-      toast('ثبت شد');
+      const total = state.measures.filter(m => m.date.jy === d.jy && m.date.jm === d.jm && m.date.jd === d.jd).length;
+      toast(total > 1
+        ? 'ثبت شد — ' + fa(total) + ' اندازه در این تاریخ'
+        : 'ثبت شد');
       redraw(); renderList(); renderZ(); renderVelocity(); renderStatus(); renderHome();
+      // فوکوس روی تاریخ بماند ولی خالی نشود؛ ورودی‌های اندازه پاک شدند
+    }
+
+    /* ویرایش یک اندازه: مقادیر را در فرم می‌ریزد و رکورد را حذف می‌کند
+       تا با «ثبت» نسخهٔ اصلاح‌شده ذخیره شود */
+    function edit(i) {
+      const m = state.measures[i];
+      if (!m) return;
+      const setVal = (id, v) => { const el = $(id); if (el) el.value = v == null ? '' : fa(String(v)); };
+      const inp = $('mDate');
+      if (inp) inp.value = fa(m.date.jy) + '/' + fa(String(m.date.jm).padStart(2, '0')) + '/' + fa(String(m.date.jd).padStart(2, '0'));
+      setVal('mWeight', m.weight);
+      setVal('mHeight', m.height);
+      setVal('mHead', m.head);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      toast('مقادیر در فرم آمد — ویرایش کنید و «ثبت اندازه» را بزنید');
+      // رکورد قبلی را پاک کن تا نسخهٔ جدید جای آن بنشیند
+      state.measures.splice(i, 1);
+      save();
+      redraw(); renderList(); renderZ(); renderVelocity(); renderStatus();
     }
 
     function remove(i) {
@@ -1361,10 +1492,22 @@
         if (m.weight != null) vals.push(fa(m.weight.toFixed(2)) + ' کیلو');
         if (m.height != null) vals.push(fa(m.height.toFixed(1)) + ' قد');
         if (m.head != null) vals.push(fa(m.head.toFixed(1)) + ' سر');
-        li.innerHTML = '<div class="m-date">' + Jalali.format(m.date) + '</div>' +
+        // اگر چند اندازه در همان روز هست، ساعت را هم نشان بده
+        const sameDayCount = state.measures.filter(x =>
+          x.date.jy === m.date.jy && x.date.jm === m.date.jm && x.date.jd === m.date.jd).length;
+        let dateLabel = Jalali.format(m.date);
+        if (sameDayCount > 1 && m.at != null) {
+          const hh = Math.floor(m.at / 60), mm = m.at % 60;
+          dateLabel += ' — ' + fa(hh) + ':' + fa(mm < 10 ? '0' + mm : mm);
+        }
+        li.innerHTML = '<div class="m-date">' + dateLabel + '</div>' +
           '<div class="m-vals">' + (vals.length ? vals.join(' • ') : '—') + '</div>' +
-          '<button class="del" title="حذف">✕</button>';
+          '<div class="m-acts">' +
+            '<button class="edit" title="ویرایش">✎</button>' +
+            '<button class="del" title="حذف">✕</button>' +
+          '</div>';
         li.querySelector('.del').onclick = () => remove(realIndex);
+        li.querySelector('.edit').onclick = () => edit(realIndex);
         ul.appendChild(li);
       });
     }
@@ -1685,7 +1828,7 @@
       return 'روند: ' + sign + dShown.replace('-', '') + ' ' + unit + ' در ' + fa(dm.toFixed(1)) + ' ماه (≈ ' + perMonth + ' ' + unit + ' در ماه)';
     }
 
-    return { add, remove, redraw, renderList, renderZ, renderVelocity, renderStatus, initDates, bindTap, clearPick, switchIndicator, switchRange, toggleFullscreen, zoom, exportImage, toggleTable, get selected() { return selected; }, get hit() { return hit; }, get chartState() { return chartState; } };
+    return { add, remove, edit, setToday, quickAdd, redraw, renderList, renderZ, renderVelocity, renderStatus, initDates, bindTap, clearPick, switchIndicator, switchRange, toggleFullscreen, zoom, exportImage, toggleTable, get selected() { return selected; }, get hit() { return hit; }, get chartState() { return chartState; } };
   })();
 
   /* ---------- Vaccines module ---------- */
@@ -2185,6 +2328,75 @@
         '<p class="hint" style="margin:6px 0 0">صدای ضبط‌شده — می‌توانید دوباره گوش کنید.</p>';
     }
 
+    /* ---------- الگوی گریهٔ اخیر ---------- */
+    function renderHistory() {
+      const el = $('cryHistory');
+      if (!el || !global.CryAudio) return;
+      const list = CryAudio.history();
+      if (!list.length) {
+        el.innerHTML = '<div class="empty">هنوز گریه‌ای تحلیل نشده. اولین تحلیل، اینجا ثبت می‌شود.</div>';
+        return;
+      }
+      // آمار ۷ روز اخیر
+      const now = Date.now();
+      const week = list.filter(x => now - x.ts < 7 * 86400000);
+      const cryWeek = week.filter(x => x.verdict === 'cry');
+
+      // گروه‌بندی ساعتی: شب (۲۲-۶)، صبح (۶-۱۲)، بعدازظهر (۱۲-۱۸)، عصر (۱۸-۲۲)
+      const buckets = { شب: 0, صبح: 0, 'بعدازظهر': 0, عصر: 0 };
+      cryWeek.forEach(x => {
+        const h = Math.floor(x.hhmm / 60);
+        if (h >= 22 || h < 6) buckets['شب']++;
+        else if (h < 12) buckets['صبح']++;
+        else if (h < 18) buckets['بعدازظهر']++;
+        else buckets['عصر']++;
+      });
+      const maxB = Math.max(1, ...Object.values(buckets));
+
+      // نمودار میله‌ای ساده
+      const bars = Object.keys(buckets).map(k => {
+        const v = buckets[k];
+        const pct = Math.round(v / maxB * 100);
+        return '<div class="hb"><span>' + k + '</span>' +
+          '<div class="hb-bar"><i style="width:' + pct + '%"></i></div>' +
+          '<b>' + fa(v) + '</b></div>';
+      }).join('');
+
+      // میانگین امتیاز
+      const avg = cryWeek.length
+        ? Math.round(cryWeek.reduce((a, b) => a + b.score, 0) / cryWeek.length)
+        : 0;
+
+      // آخرین ۴ تحلیل
+      const recent = list.slice(-4).reverse().map(x => {
+        const d = new Date(x.ts);
+        const hh = Math.floor(x.hhmm / 60), mm = x.hhmm % 60;
+        const label = x.verdict === 'cry' ? 'گریه' : x.verdict === 'maybe' ? 'شاید' : 'گریه نیست';
+        const cls = x.verdict === 'cry' ? 'ok' : x.verdict === 'maybe' ? 'warn' : 'bad';
+        return '<div class="hr-row">' +
+          '<span class="hr-dot ' + cls + '"></span>' +
+          '<div class="hr-mid"><b>' + label + '</b><small>' +
+            fa(hh) + ':' + fa(mm < 10 ? '0' + mm : mm) + ' • ' + fa(Math.floor(x.seconds)) + ' ثانیه</small></div>' +
+          '<b class="hr-score">' + fa(x.score) + '</b></div>';
+      }).join('');
+
+      el.innerHTML =
+        '<div class="cry-stats">' +
+          '<div class="cstat"><b>' + fa(cryWeek.length) + '</b><small>گریه در ۷ روز</small></div>' +
+          '<div class="cstat"><b>' + fa(avg) + '</b><small>میانگین امتیاز</small></div>' +
+          '<div class="cstat"><b>' + fa(list.length) + '</b><small>کل تحلیل‌ها</small></div>' +
+        '</div>' +
+        (cryWeek.length ? '<div class="hchart">' + bars + '</div>' : '') +
+        '<div class="hlist">' + recent + '</div>';
+    }
+
+    function clearHistory() {
+      if (!global.confirm('همهٔ تاریخچهٔ تحلیل گریه پاک شود؟')) return;
+      if (global.CryAudio) CryAudio.clearHistory();
+      renderHistory();
+      toast('تاریخچه پاک شد');
+    }
+
     /* نشانگر زنده: آیا همین حالا صدای گریه می‌شنویم؟ */
     function updateCryLive() {
       const box = $('cryLive');
@@ -2257,6 +2469,10 @@
       if (!global.CryAudio) return;
       const el = $('cryResult');
       const res = CryAudio.analyze();
+      if (res.ok && CryAudio.saveEvent) {
+        try { CryAudio.saveEvent(res); } catch (e) {}
+        try { renderHistory(); } catch (e) {}
+      }
 
       if (!res.ok) {
         el.innerHTML = '<div class="result-box warn"><h4>⚠️ صدا کافی نبود</h4><p>' +
@@ -2408,7 +2624,7 @@
           : 'ادامه بدهید.');
     }
 
-    return { setTab, toggleMic, analyzeMic, renderManual, renderChecklist };
+    return { setTab, toggleMic, analyzeMic, renderManual, showManual, renderChecklist, renderHistory, clearHistory };
   })();
 
   /* ---------- Lullaby recorder ---------- */
@@ -2569,7 +2785,7 @@
         const rec = { date: today, weight: m.weight, height: m.height, head: null };
         const existing = state.measures.findIndex(x => x.date.jy === today.jy && x.date.jm === today.jm && x.date.jd === today.jd);
         if (existing >= 0) state.measures[existing] = rec; else state.measures.push(rec);
-        state.measures.sort((a, b) => Jalali.toJDN(a.date) - Jalali.toJDN(b.date));
+        state.measures.sort((a, b) => (Jalali.toJDN(a.date) - Jalali.toJDN(b.date)) || ((a.at || 0) - (b.at || 0)));
         save();
         renderHome();
         const parts = [];

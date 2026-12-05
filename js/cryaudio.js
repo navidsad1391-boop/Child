@@ -460,8 +460,43 @@
     return F.frames.length;
   }
 
+  /* ---------- تاریخچهٔ گریه ---------- */
+  const CRY_LOG = 'niniyar_crylog_v1';
+
+  function saveEvent(det) {
+    if (!det || !det.ok) return;
+    try {
+      const raw = localStorage.getItem(CRY_LOG);
+      const list = raw ? JSON.parse(raw) : [];
+      const now = new Date();
+      list.push({
+        ts: now.getTime(),
+        iso: now.getFullYear() + '-' + (now.getMonth() + 1) + '-' + now.getDate(),
+        hhmm: now.getHours() * 60 + now.getMinutes(),
+        verdict: det.verdict,
+        score: det.score,
+        f0: det.details ? det.details.f0 : 0,
+        seconds: det.seconds,
+      });
+      // سقف ۳۰۰ رکورد
+      localStorage.setItem(CRY_LOG, JSON.stringify(list.slice(-300)));
+    } catch (e) {}
+  }
+
+  function history() {
+    try {
+      const raw = localStorage.getItem(CRY_LOG);
+      return raw ? JSON.parse(raw) : [];
+    } catch (e) { return []; }
+  }
+
+  function clearHistory() {
+    try { localStorage.removeItem(CRY_LOG); } catch (e) {}
+  }
+
   global.CryAudio = {
     supported, supportedMic, start, stop, isRunning, __injectFrames,
+    saveEvent, history, clearHistory,
     level, waves, liveReading,
     detectCry, classifyCry,
     analyze: function () {

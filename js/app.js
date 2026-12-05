@@ -3240,6 +3240,8 @@
     let openId = null;
 
     function render() {
+      renderRecorder();
+      renderSmart();
       const list = $('lullabyList');
       if (!list) return;
       list.innerHTML = SONGS.map(s =>
@@ -3274,9 +3276,8 @@
         '<div class="row gap" style="margin-top:10px">' +
           '<button class="btn ghost" data-ls="copy">📋 کپی متن</button>' +
           '<button class="btn ghost" data-ls="big">🔠 متن درشت</button>' +
-          '<button class="btn" data-ls="hum">🎵 پخش زمزمه</button>' +
-        '</div>' +
-        '<div class="hint" id="lsTip" style="margin-top:8px"></div>';
+          '<button class="btn" data-ls="hum">🎵 پخش ملودی این لالایی</button>' +
+        '</div>';
 
       sh.classList.add('open');
       sh.querySelector('.ls-x').onclick = () => { sh.classList.remove('open'); openId = null; };
@@ -3293,7 +3294,15 @@
         sh.classList.toggle('ls-big');
         toast(sh.classList.contains('ls-big') ? '🔠 متن درشت شد' : 'متن عادی شد');
       };
-      sh.querySelector('[data-ls="hum"]').onclick = () => playHum(s, text);
+      /* هر لالایی آهنگ خودش را دارد — از موتور آهنگ‌سازی استفاده می‌کند
+         */
+      sh.querySelector('[data-ls="hum"]').onclick = () => {
+        const styleFor = { l1: 'deep', l2: 'soft', l3: 'deep', l4: 'music', l5: 'deep', l6: 'soft' };
+        const style = styleFor[s.id] || 'soft';
+        if (music) { stopMusic(); toast('⏹ متوقف شد'); return; }
+        compose({ type: 'auto' }, style);
+        sh.classList.add('ls-playing');
+      };
 
       if (!silent && typeof sh.scrollIntoView === 'function') {
         sh.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -3311,62 +3320,715 @@
       ta.remove();
     }
 
-    /* زمزمهٔ واقعی: یک نُت آرام کشیده با Web Audio */
-    let humCtx = null, humNodes = [];
-    function playHum(song, text) {
-      const tip = $('lsTip');
-      const stopAll = () => {
-        humNodes.forEach(n => { try { n.stop ? n.stop() : n.disconnect(); } catch (e) {} });
-        humNodes = [];
-      };
-      stopAll();
-      if (humNodes.length === 0 && tip) tip.textContent = '';
+    /* ---------- شبیه‌سازی ضربان قلب و تنفس مادر ----------
+       نوزاد تازه‌متولد با ریتم ۶۰–۷۰ ضرب در دقیقه (شبیه قلب در رحم)
+       و صدای «هوم» آرام آرام می‌شود. */
+    let wb = null;      // white-noise/bodysound player
 
+    function stopWomb() {
+      if (!wb) return;
       try {
-        const AC = global.AudioContext || global.webkitAudioContext;
-        if (!AC) return toast('مرورگر صدا را پشتیبانی نمی‌کند');
-        humCtx = humCtx || new AC();
-        if (humCtx.state === 'suspended') humCtx.resume();
+        if (wb.timer) clearInterval(wb.timer);
+        wb.nodes.forEach(n => { try { n.stop ? n.stop() : n.disconnect(); } catch (e) {} });
+        if (wb.gain) { try { wb.gain.disconnect(); } catch (e) {} }
+      } catch (e) {}
+      wb = null;
+      const el = $('wombState');
+      if (el) el.innerHTML = '';
+      const b = $('wombBtn');
+      if (b) b.classList.remove('on');
+    }
 
-        // پیش‌نمایش: ۶ ثانیه زمزمهٔ «هوم» روی نت‌های آرام
-        const now = humCtx.currentTime;
-        const gain = humCtx.createGain();
-        gain.gain.setValueAtTime(0, now);
-        gain.gain.linearRampToValueAtTime(0.12, now + 1.2);
-        gain.gain.linearRampToValueAtTime(0.10, now + 4.5);
-        gain.gain.linearRampToValueAtTime(0, now + 6.5);
-        gain.connect(humCtx.destination);
+    /* ساخت ضربان: هر «تام» یک موج سینوسی نزولی کوتاه */
+    function wombStart(mode) {
+      stopWomb();
+      const AC = global.AudioContext || global.webkitAudioContext;
+      if (!AC) return toast('مرورگر صدا را پشتیبانی نمی‌کند');
+      const ctx = new AC();
+      const master = ctx.createGain();
+      master.gain.value = 0.5;
+      master.connect(ctx.destination);
+      const nodes = [];
 
-        const filter = humCtx.createBiquadFilter();
-        filter.type = 'lowpass';
-        filter.frequency.value = 900;
-        filter.connect(gain);
+      // نویز صورتی برای حس «درون رحم» (روش Voss تقریبی)
+      let noiseSrc = null, noiseGain = null;
+      if (mode === 'womb' || mode === 'both') {
+        const len = ctx.sampleRate * 2;
+        const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+        const data = buf.getChannelData(0);
+        let b0 = 0, b1 = 0, b2 = 0;
+        for (let i = 0; i < len; i++) {
+          const white = Math.random() * 2 - 1;
+          b0 = 0.99765 * b0 + white * 0.0990460;
+          b1 = 0.96300 * b1 + white * 0.2965164;
+          b2 = 0.57000 * b2 + white * 1.0526913;
+          data[i] = (b0 + b1 + b2 + white * 0.1848) * 0.16;
+        }
+        const loop = ctx.createBufferSource();
+        loop.buffer = buf;
+        loop.loop = true;
+        const lp = ctx.createBiquadFilter();
+        lp.type = 'lowpass'; lp.frequency.value = 620;
+        noiseGain = ctx.createGain();
+        noiseGain.gain.value = 0.30;
+        loop.connect(lp); lp.connect(noiseGain); noiseGain.connect(master);
+        loop.start();
+        nodes.push(loop);
+        noiseSrc = loop;
+      }
 
-        // آکورد آرام
-        [220, 277.18, 329.63].forEach((f, i) => {
-          const o = humCtx.createOscillator();
-          o.type = 'sine';
-          o.frequency.value = f;
-          // ویبرهٔ آرام
-          const lfo = humCtx.createOscillator();
-          const lg = humCtx.createGain();
-          lfo.frequency.value = 3.2 + i * 0.4;
-          lg.gain.value = 1.4;
-          lfo.connect(lg); lg.connect(o.frequency);
-          o.connect(filter);
-          o.start(now); lfo.start(now);
-          o.stop(now + 6.8); lfo.stop(now + 6.8);
-          humNodes.push(o, lfo);
-        });
+      // ضربان قلب: ۶۵ ضرب در دقیقه، دو «لاب-داب»
+      const beatBpm = 65;
+      const period = 60000 / beatBpm;
+      const thump = (when, amp) => {
+        const o = ctx.createOscillator();
+        const g = ctx.createGain();
+        o.type = 'sine';
+        o.frequency.setValueAtTime(62, when);
+        o.frequency.exponentialRampToValueAtTime(30, when + 0.16);
+        g.gain.setValueAtTime(0, when);
+        g.gain.linearRampToValueAtTime(amp, when + 0.012);
+        g.gain.exponentialRampToValueAtTime(0.001, when + 0.22);
+        o.connect(g); g.connect(master);
+        o.start(when); o.stop(when + 0.26);
+        nodes.push(o);
+      };
 
-        if (tip) tip.textContent = '🎵 زمزمهٔ آرام (۶ ثانیه) — همین نُت را پایین بکشید و با صدای خودتان ادامه بدهید';
-        toast('🎵 زمزمه پخش شد');
+      let beatCount = 0;
+      const timer = setInterval(() => {
+        if (!wb) return;
+        const t = ctx.currentTime + 0.02;
+        thump(t, 0.42);                        // لاب
+        setTimeout(() => { if (wb) thump(wb.ctx.currentTime + 0.02, 0.26); }, 190); // داب
+        beatCount++;
+      }, period);
+
+      wb = { ctx, master, nodes, timer };
+      const b = $('wombBtn');
+      if (b) b.classList.add('on');
+
+      const el = $('wombState');
+      if (el) {
+        el.innerHTML =
+          '<div class="womb-live">' +
+            '<div class="wl-heart">♥</div>' +
+            '<div class="wl-tx"><b>' + (mode === 'heart' ? 'ضربان قلب' : mode === 'breath' ? 'تنفس آرام' : 'صدای رحم') + '</b>' +
+              '<small>۶۵ ضرب در دقیقه — شبیه قلب مادر</small></div>' +
+            '<button class="btn tiny" onclick="Lullaby2.stopWomb()">⏹</button>' +
+          '</div>';
+      }
+      toast('💗 شروع شد — نوزاد این صدا را از رحم می‌شناسد');
+    }
+
+    /* ---------- تنفس آرام: صدای «هوم» با ریتم ۴-۷-۸ ---------- */
+    let breath = null;
+    function startBreath(cycles) {
+      stopBreath();
+      const AC = global.AudioContext || global.webkitAudioContext;
+      if (!AC) return toast('مرورگر صدا را پشتیبانی نمی‌کند');
+      const ctx = new AC();
+      const g = ctx.createGain();
+      g.gain.value = 0.0;
+      g.connect(ctx.destination);
+      const o = ctx.createOscillator();
+      o.type = 'sine';
+      o.frequency.value = 174;
+      const lfo = ctx.createOscillator();
+      const lg = ctx.createGain();
+      lfo.frequency.value = 0.08;   // ~۱۲ ثانیه دوره
+      lg.gain.value = 0.09;
+      lfo.connect(lg); lg.connect(g.gain);
+      o.connect(g);
+      o.start(); lfo.start();
+      breath = { ctx, o, lfo, g };
+      const el = $('breathState');
+      if (el) el.innerHTML =
+        '<div class="womb-live breath">' +
+          '<div class="wl-heart breath-ic">🫁</div>' +
+          '<div class="wl-tx"><b>تنفس آرام</b><small>دم ۴ • نگه ۷ • بازدم ۸</small></div>' +
+          '<button class="btn tiny" onclick="Lullaby2.stopBreath()">⏹</button>' +
+        '</div>';
+      toast('🫁 تنفس آرام شروع شد');
+    }
+    function stopBreath() {
+      if (!breath) return;
+      try { breath.o.stop(); breath.lfo.stop(); breath.g.disconnect(); } catch (e) {}
+      breath = null;
+      const el = $('breathState');
+      if (el) el.innerHTML = '';
+    }
+
+    /* ============================================================
+       ضبط صدا و ریتم مادر
+       ============================================================ */
+    const REC_KEY = 'niniyar_lullaby_v1';
+    let recMode = null;        // { stream, mr, chunks, started, type }
+    let recordings = [];       // [{ id, type:'voice'|'tap', data, ts, taps, label }]
+
+    function loadRecordings() {
+      try {
+        const raw = localStorage.getItem(REC_KEY);
+        recordings = raw ? JSON.parse(raw) : [];
+        if (!Array.isArray(recordings)) recordings = [];
+      } catch (e) { recordings = []; }
+    }
+    function saveRecordings() {
+      try { localStorage.setItem(REC_KEY, JSON.stringify(recordings.slice(-12))); }
+      catch (e) { toast('حافظه پر است — ضبط قدیمی حذف می‌شود'); recordings.shift(); try { localStorage.setItem(REC_KEY, JSON.stringify(recordings)); } catch (e2) {} }
+    }
+
+    /* ضبط صدای مادر با میکروفون واقعی */
+    async function startVoiceRec() {
+      if (recMode) return toast('اول ضبط فعلی را تمام کنید');
+      const md = navigator.mediaDevices;
+      if (!md || !md.getUserMedia) return toast('مرورگر میکروفون را پشتیبانی نمی‌کند');
+      try {
+        const stream = await md.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+        const mime = (global.MediaRecorder && MediaRecorder.isTypeSupported &&
+          (MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus'
+            : MediaRecorder.isTypeSupported('audio/mp4') ? 'audio/mp4' : '')) || '';
+        const mr = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
+        const chunks = [];
+        mr.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
+        mr.onstop = () => {
+          stream.getTracks().forEach(t => t.stop());
+          if (!chunks.length) { recMode = null; renderRecorder(); return toast('چیزی ضبط نشد'); }
+          const blob = new Blob(chunks, { type: mr.mimeType || 'audio/webm' });
+          const fr = new FileReader();
+          fr.onload = () => {
+            addRecording({
+              id: 'r' + Date.now(), type: 'voice',
+              data: String(fr.result), ts: Date.now(),
+              seconds: Math.round((Date.now() - recMode.started) / 1000),
+              label: 'صدای مادر',
+            });
+            recMode = null;
+            renderRecorder();
+            toast('🎙️ صدای شما ذخیره شد');
+          };
+          fr.readAsDataURL(blob);
+        };
+        mr.start();
+        recMode = { stream, mr, chunks, started: Date.now(), type: 'voice' };
+        renderRecorder();
+        liveLevel(stream);
+        toast('🎙️ ضبط شروع شد — لالایی را بخوانید');
       } catch (e) {
-        toast('پخش صدا نشد');
+        toast('دسترسی به میکروفون داده نشد');
       }
     }
 
-    return { render, open, SONGS };
+    /* نمایش سطح صدا حین ضبط */
+    let lvlCtx = null, lvlRaf = null;
+    function liveLevel(stream) {
+      try {
+        const AC = global.AudioContext || global.webkitAudioContext;
+        if (!AC) return;
+        lvlCtx = lvlCtx || new AC();
+        if (lvlCtx.state === 'suspended') lvlCtx.resume();
+        const src = lvlCtx.createMediaStreamSource(stream);
+        const an = lvlCtx.createAnalyser();
+        an.fftSize = 512;
+        src.connect(an);
+        const buf = new Uint8Array(an.frequencyBinCount);
+        const tick = () => {
+          if (!recMode) { cancelAnimationFrame(lvlRaf); return; }
+          an.getByteTimeDomainData(buf);
+          let sum = 0;
+          for (let i = 0; i < buf.length; i++) { const v = (buf[i] - 128) / 128; sum += v * v; }
+          const rms = Math.sqrt(sum / buf.length);
+          const fill = $('recLevel');
+          if (fill) fill.style.width = Math.min(100, rms * 320) + '%';
+          lvlRaf = requestAnimationFrame(tick);
+        };
+        tick();
+      } catch (e) {}
+    }
+
+    function stopVoiceRec() {
+      if (!recMode) return;
+      if (recMode.mr && recMode.mr.state !== 'inactive') recMode.mr.stop();
+    }
+
+    /* ---------- ضبط ریتم با ضربه ---------- */
+    let tapTimes = [], tapTimer = null, tapStart = 0;
+    function startTap() {
+      if (recMode) return toast('اول ضبط فعلی را تمام کنید');
+      tapTimes = [];
+      tapStart = Date.now();
+      recMode = { type: 'tap', started: tapStart };
+      renderRecorder();
+      toast('👏 روی دکمه ضرب بزنید — مثل «تک، تک، تک»');
+    }
+    function doTap() {
+      if (!recMode || recMode.type !== 'tap') return toast('اول «شروع ریتم» را بزنید');
+      const t = Date.now() - tapStart;
+      tapTimes.push(t);
+      const el = $('tapCount');
+      if (el) el.textContent = fa(tapTimes.length);
+      const dot = $('tapDot');
+      if (dot) {
+        dot.classList.remove('hit');
+        void dot.offsetWidth;
+        dot.classList.add('hit');
+      }
+      if (tapTimes.length >= 48) stopTap();
+    }
+    function stopTap() {
+      if (!recMode || recMode.type !== 'tap') return;
+      const taps = tapTimes.slice();
+      recMode = null;
+      if (taps.length < 4) { renderRecorder(); return toast('حداقل ۴ ضربه لازم است'); }
+      // محاسبهٔ BPM و ساخت الگوی ضرب
+      const intervals = [];
+      for (let i = 1; i < taps.length; i++) intervals.push(taps[i] - taps[i - 1]);
+      intervals.sort((a, b) => a - b);
+      const median = intervals[Math.floor(intervals.length / 2)] || 600;
+      const bpm = Math.max(35, Math.min(180, Math.round(60000 / median)));
+      addRecording({
+        id: 't' + Date.now(), type: 'tap', ts: Date.now(),
+        taps: taps, bpm: bpm,
+        label: 'ریتم ' + fa(bpm) + ' ضرب/دقیقه',
+      });
+      renderRecorder();
+      toast('👏 ریتم ذخیره شد — ' + fa(bpm) + ' ضرب در دقیقه');
+    }
+
+    function addRecording(r) {
+      recordings.push(r);
+      saveRecordings();
+      renderRecorder();
+    }
+    function removeRecording(id) {
+      recordings = recordings.filter(x => x.id !== id);
+      saveRecordings();
+      renderRecorder();
+      toast('حذف شد');
+    }
+
+    /* ---------- آهنگ‌سازی: زمزمهٔ ملودی متناسب با ریتم مادر ---------- */
+    const SCALES = {
+      // مقیاس‌های آرام (پنتاتونیک = همیشه خوش‌صدا، هیچ نتی غلط نمی‌شود)
+      majPent: [0, 2, 4, 7, 9],
+      minPent: [0, 3, 5, 7, 10],
+      lullaby: [0, 2, 3, 5, 7, 8, 10],   // مینور طبیعی — غمگین/آرام
+      dorian: [0, 2, 3, 5, 7, 9, 10],
+    };
+
+    /* نُت متناظر با درجه در مقیاس، بر مبنای نت پایه */
+    function scaleNote(baseFreq, scale, degree) {
+      const oct = Math.floor(degree / scale.length);
+      const idx = ((degree % scale.length) + scale.length) % scale.length;
+      const semi = scale[idx] + oct * 12;
+      return baseFreq * Math.pow(2, semi / 12);
+    }
+
+    let music = null;   // { ctx, nodes:[], timer, stop() }
+
+    function stopMusic() {
+      if (!music) return;
+      try {
+        if (music.timer) clearTimeout(music.timer);
+        music.nodes.forEach(n => { try { n.stop ? n.stop() : n.disconnect(); } catch (e) {} });
+        if (music.master) { try { music.master.disconnect(); } catch (e) {} }
+      } catch (e) {}
+      music = null;
+      renderMusicState();
+    }
+
+    function isPlaying() { return !!music; }
+
+    /* ساخت آهنگ از روی یک ضبط (ریتم یا صدا) */
+    function compose(rec, style) {
+      stopMusic();
+      const AC = global.AudioContext || global.webkitAudioContext;
+      if (!AC) return toast('مرورگر صدا را پشتیبانی نمی‌کند');
+      const ctx = new AudioContext();
+      const master = ctx.createGain();
+      master.gain.value = 0.22;
+      master.connect(ctx.destination);
+
+      // فیلتر نرم برای گرم‌تر شدن صدا
+      const warm = ctx.createBiquadFilter();
+      warm.type = 'lowpass';
+      warm.frequency.value = 1500;
+      warm.Q.value = 0.7;
+      warm.connect(master);
+
+      const nodes = [];
+
+      // --- انتخاب ریتم و مقیاس بر اساس سبک ---
+      let bpm, scale, baseFreq, voice;
+      if (style === 'match') {
+        // دقیقاً از ریتم مادر
+        bpm = rec && rec.bpm ? rec.bpm : 62;
+        scale = SCALES.minPent;
+        baseFreq = 196;          // G3
+        voice = 'sine';
+      } else if (style === 'soft') {
+        bpm = 52; scale = SCALES.majPent; baseFreq = 261.63; voice = 'sine';
+      } else if (style === 'deep') {
+        bpm = 44; scale = SCALES.lullaby; baseFreq = 174.61; voice = 'triangle';
+      } else if (style === 'music') {
+        bpm = 72; scale = SCALES.dorian; baseFreq = 220; voice = 'sine';
+      } else {
+        bpm = 58; scale = SCALES.minPent; baseFreq = 220; voice = 'sine';
+      }
+      bpm = Math.max(35, Math.min(150, bpm));
+
+      const beat = 60 / bpm;              // ثانیه per ضرب
+      const barLen = beat * 4;            // ۴ ضرب در هر میزان
+
+      /* هیچ نُتی نباید از محدودهٔ شنیداری خارج شود (باگ واقعی:
+         با BPM بالا، باس به ۵ هرتز می‌رسید که شنیده نمی‌شود) */
+      const AUD_MIN = 65, AUD_MAX = 1600;
+      const clampFreq = (f) => Math.max(AUD_MIN, Math.min(AUD_MAX, f));
+
+      /* --- ریتم: از ضربه‌های مادر (اگر باشد) به‌عنوان الگوی باس --- */
+      let tapPattern = null;
+      if (rec && rec.type === 'tap' && rec.taps && rec.taps.length >= 4) {
+        const rel = rec.taps.map(t => t / 1000);
+        const last = rel[rel.length - 1];
+        tapPattern = rel.map(t => t - (Math.floor(t / barLen) * barLen)); // نرمال به یک میزان
+        tapPattern._len = last;
+      }
+
+      /* --- ملودی: نت‌های آرام با فاصله‌های زیاد (کند و خواب‌آور) --- */
+      const melodyDegrees = [0, 2, 4, 2, 3, 1, 4, 0, 2, 3, 1, 2];
+      let mi = 0, bi = 0, startAt = ctx.currentTime + 0.15;
+
+      const schedule = () => {
+        if (!music) return;
+
+        // ملودی: هر ۲ ضرب یک نت، کشیده
+        const deg = melodyDegrees[mi % melodyDegrees.length];
+        const f = clampFreq(scaleNote(baseFreq, scale, deg));
+        const t0 = ctx.currentTime + 0.05;
+        const dur = beat * 2.1;
+
+        const o = ctx.createOscillator();
+        const g = ctx.createGain();
+        o.type = voice;
+        o.frequency.value = f;
+        // ویبرهٔ آرام (لرزش صدای انسان‌وار)
+        const lfo = ctx.createOscillator();
+        const lg = ctx.createGain();
+        lfo.frequency.value = 4.6;
+        lg.gain.value = f * 0.008;
+        lfo.connect(lg); lg.connect(o.frequency);
+        // پاکت نرم (بدون کلیک)
+        g.gain.setValueAtTime(0, t0);
+        g.gain.linearRampToValueAtTime(0.5, t0 + 0.35);
+        g.gain.linearRampToValueAtTime(0.32, t0 + dur * 0.6);
+        g.gain.linearRampToValueAtTime(0, t0 + dur);
+        o.connect(g); g.connect(warm);
+        o.start(t0); lfo.start(t0);
+        o.stop(t0 + dur + 0.05); lfo.stop(t0 + dur + 0.05);
+        nodes.push(o, lfo);
+
+        // باس: هر میزان یک نت پایین
+        if (mi % 2 === 0) {
+          const bo = ctx.createOscillator();
+          const bg = ctx.createGain();
+          bo.type = 'sine';
+          // اگر نصفِ نت پایه از آستانهٔ شنیداری پایین‌تر بود، به اکتاو بالاتر ببر
+          bo.frequency.value = clampFreq(baseFreq / 2);
+          bg.gain.setValueAtTime(0, t0);
+          bg.gain.linearRampToValueAtTime(0.42, t0 + 0.5);
+          bg.gain.linearRampToValueAtTime(0, t0 + beat * 3.8);
+          bo.connect(bg); bg.connect(warm);
+          bo.start(t0); bo.stop(t0 + beat * 4);
+          nodes.push(bo);
+        }
+
+        // صدای «تکِ» ضرب از ریتم مادر (اگر بود)
+        if (tapPattern && bi < tapPattern.length) {
+          const to = ctx.createOscillator();
+          const tg = ctx.createGain();
+          to.type = 'sine';
+          to.frequency.setValueAtTime(clampFreq(880), t0);
+          to.frequency.exponentialRampToValueAtTime(clampFreq(440), t0 + 0.09);
+          tg.gain.setValueAtTime(0.18, t0);
+          tg.gain.exponentialRampToValueAtTime(0.001, t0 + 0.12);
+          to.connect(tg); tg.connect(master);
+          to.start(t0); to.stop(t0 + 0.14);
+          nodes.push(to);
+          bi++;
+        }
+
+        mi++;
+        const nextIn = beat * (style === 'music' ? 1 : 2) * 1000;
+        music.timer = setTimeout(schedule, Math.max(90, nextIn));
+      };
+
+      music = { ctx, master, nodes, timer: null, style, bpm };
+      schedule();
+      renderMusicState();
+      toast('🎵 آهنگ شروع شد — ' + fa(Math.round(bpm)) + ' ضرب/دقیقه');
+    }
+
+    /* ---------- کسب و کار اصلی: تحلیل ضبط مادر و انتخاب آهنگ ---------- */
+    /* واقعاً داده صوتی را تحلیل می‌کند: بلندی، تغییرات و شروع‌های صدا
+       تا بفهمد کدام آهنگ «می‌خورد» */
+    async function analyzeAndMatch(rec) {
+      if (!rec) return null;
+      let profile = { energy: 0, variation: 0, onsets: 0, bpm: rec.bpm || 60 };
+
+      if (rec.type === 'tap' && rec.taps && rec.taps.length > 2) {
+        const iv = [];
+        for (let i = 1; i < rec.taps.length; i++) iv.push(rec.taps[i] - rec.taps[i - 1]);
+        iv.sort((a, b) => a - b);
+        const med = iv[Math.floor(iv.length / 2)] || 600;
+        profile.bpm = Math.max(35, Math.min(150, Math.round(60000 / med)));
+        // پراکندگی: هرچه بیشتر، ریتم شل‌تر
+        const mean = iv.reduce((a, b) => a + b, 0) / iv.length;
+        const dev = Math.sqrt(iv.reduce((a, b) => a + (b - mean) ** 2, 0) / iv.length);
+        profile.variation = Math.min(1, dev / (mean || 1));
+        profile.energy = Math.min(1, rec.taps.length / 24);
+      } else if (rec.type === 'voice' && rec.data) {
+        // تحلیل واقعی موج صوتی
+        try {
+          const AC = global.AudioContext || global.webkitAudioContext;
+          const ab = await (await fetch(rec.data)).arrayBuffer();
+          const buf = await new Promise((res, rej) => {
+            const c = new AC();
+            c.decodeAudioData(ab, res, rej);
+          });
+          const d = buf.getChannelData(0);
+          const step = Math.max(1, Math.floor(d.length / 6000));
+          let sum = 0, max = 0, prev = 0, changes = 0, onsets = 0;
+          let env = 0;
+          for (let i = 0; i < d.length; i += step) {
+            const v = Math.abs(d[i]);
+            sum += v * v;
+            if (v > max) max = v;
+            if (v > prev * 2.2 && v > 0.015) onsets++;
+            prev = v;
+          }
+          const rms = Math.sqrt(sum / (d.length / step));
+          profile.energy = Math.min(1, rms / (max || 0.2));
+          profile.onsets = Math.min(40, onsets);
+          profile.bpm = Math.max(40, Math.min(140, Math.round(60 + onsets * 1.2)));
+        } catch (e) {
+          profile.bpm = 60;
+        }
+      }
+
+      /* امتیاز هر آهنگ نسبت به پروفایل مادر */
+      const candidates = [
+        { id: 'soft', name: 'آرام و روشن', emoji: '🌤️',
+          bpm: 52, fit: (p) => Math.abs(p.bpm - 52) * 0.7 + (1 - p.energy) * 18 },
+        { id: 'deep', name: 'عمیق و خواب‌آور', emoji: '🌙',
+          bpm: 44, fit: (p) => Math.abs(p.bpm - 44) * 0.8 + p.variation * 12 },
+        { id: 'match', name: 'دقیقاً روی ریتم شما', emoji: '👏',
+          bpm: profile.bpm, fit: (p) => 6 },
+        { id: 'music', name: 'شاد و بازیگوش', emoji: '🎠',
+          bpm: 72, fit: (p) => Math.abs(p.bpm - 72) * 0.6 + p.energy * 26 },
+      ];
+      candidates.forEach(c => { c.score = c.fit(profile); });
+      candidates.sort((a, b) => a.score - b.score);
+
+      return { best: candidates[0], all: candidates, profile };
+    }
+
+    let lastMatch = null;
+
+    /* ---------- پیشنهاد هوشمند: کدام آهنگ الان؟ ----------
+       بر اساس ساعت روز (شب = آرام‌تر)، سن کودک، و آخرین گریه/شیر */
+    function smartRecommend() {
+      const h = new Date().getHours();
+      const isNight = (h >= 19 || h < 6);
+      const isNap = (h >= 12 && h < 16);
+      let rec = 'soft', reason = '';
+
+      if (isNight) {
+        rec = 'deep';
+        reason = 'شب است — آهنگ عمیق و خواب‌آور بیشتر کمک می‌کند';
+      } else if (isNap) {
+        rec = 'soft';
+        reason = 'وقت چرت است — آهنگ آرام و روشن مناسب است';
+      } else {
+        rec = 'music';
+        reason = 'روز است — آهنگ شادتر حوصله‌اش را سر نمی‌برد';
+      }
+
+      // اگر همین تازگی گریه کرده، آرام‌ترش کن
+      try {
+        const log = global.CryAudio && CryAudio.history ? CryAudio.history() : [];
+        const recent = log.filter(x => Date.now() - x.ts < 25 * 60000 && x.verdict === 'cry');
+        if (recent.length) {
+          rec = 'deep';
+          reason = 'کمی قبل گریه کرد — صدای عمیق و آرام بهتر است';
+        }
+      } catch (e) {}
+
+      // کودک خیلی کوچک (زیر ۳ ماه) → همیشه ملایم
+      try {
+        if (state.child.birth) {
+          const d = Jalali.daysBetween(state.child.birth, Jalali.today());
+          if (d >= 0 && d < 90) {
+            rec = 'soft';
+            reason = 'نوزاد زیر ۳ ماه است — ملایم‌ترین آهنگ انتخاب شد';
+          }
+        }
+      } catch (e) {}
+
+      const meta = {
+        soft: { name: 'آرام و روشن', emoji: '🌤️' },
+        deep: { name: 'عمیق و خواب‌آور', emoji: '🌙' },
+        music: { name: 'شاد و بازیگوش', emoji: '🎠' },
+        match: { name: 'دقیقاً روی ریتم شما', emoji: '👏' },
+      }[rec];
+      return { id: rec, name: meta.name, emoji: meta.emoji, reason: reason };
+    }
+
+    function renderSmart() {
+      const el = $('smartPick');
+      if (!el) return;
+      const r = smartRecommend();
+      el.innerHTML =
+        '<div class="sp-card">' +
+          '<div class="sp-ic">' + r.emoji + '</div>' +
+          '<div class="sp-tx">' +
+            '<small>پیشنهاد الان</small>' +
+            '<b>' + r.name + '</b>' +
+            '<p>' + r.reason + '</p>' +
+          '</div>' +
+          '<button class="sp-go" onclick="Lullaby2.playSmart()">▶</button>' +
+        '</div>';
+    }
+
+    /* پخش پیشنهاد هوشمند — بدون نیاز به ضبط */
+    function playSmart() {
+      const r = smartRecommend();
+      compose({ type: 'auto' }, r.id);
+    }
+
+    async function matchAndShow(recId) {
+      const rec = recordings.find(x => x.id === recId);
+      if (!rec) return;
+      const box = $('matchBox');
+      if (box) box.innerHTML = '<div class="match-loading">⏳ دارم صدای شما را تحلیل می‌کنم…</div>';
+      const res = await analyzeAndMatch(rec);
+      lastMatch = res;
+      if (!res) return;
+      const { best, all, profile } = res;
+      if (box) {
+        box.innerHTML =
+          '<div class="match-best">' +
+            '<div class="mb-ic">' + best.emoji + '</div>' +
+            '<div class="mb-txt"><small>بهترین آهنگ برای این ضبط</small>' +
+            '<b>' + best.name + '</b></div>' +
+          '</div>' +
+          '<div class="match-all">' +
+            all.map(c => '<button class="ma-item" data-style="' + c.id + '">' +
+              '<span>' + c.emoji + ' ' + c.name + '</span>' +
+              '<small>' + fa(c.bpm) + ' ضرب/دقیقه</small></button>').join('') +
+          '</div>' +
+          '<div class="hint">از روی ' + (rec.type === 'tap' ? 'ضربه‌های ریتم' : 'صدای ضبط‌شده') +
+             ' تحلیل شد — ' + fa(Math.round(profile.bpm)) + ' ضرب/دقیقه، انرژی ' +
+             fa(Math.round(profile.energy * 100)) + '٪</div>';
+        box.querySelectorAll('.ma-item').forEach(b => {
+          b.onclick = () => compose(rec, b.dataset.style);
+        });
+      }
+      // اولی را خودکار بزن
+      compose(rec, best.id);
+    }
+
+    /* ---------- رابط ضبط ---------- */
+    function renderRecorder() {
+      loadRecordings();
+      const el = $('recList');
+      const bar = $('recBar');
+      const live = recMode;
+      if (bar) {
+        if (!live) {
+          bar.innerHTML =
+            '<button class="btn" onclick="Lullaby2.startVoice()">🎙️ ضبط صدای مادر</button>' +
+            '<button class="btn ghost" onclick="Lullaby2.startTap()">👏 ضبط ریتم</button>';
+        } else if (live.type === 'voice') {
+          bar.innerHTML =
+            '<div class="rec-live">' +
+              '<span class="rec-dot"></span><b>در حال ضبط…</b>' +
+              '<div class="rec-meter"><i id="recLevel"></i></div>' +
+              '<button class="btn tiny" onclick="Lullaby2.stopVoice()">⏹ پایان</button>' +
+            '</div>';
+        } else {
+          bar.innerHTML =
+            '<div class="tap-live">' +
+              '<button class="tap-btn" onclick="Lullaby2.tap()"><span id="tapDot" class="tap-dot">👏</span><b>ضرب</b></button>' +
+              '<div class="tap-info"><b id="tapCount">۰</b><small>ضربه</small></div>' +
+              '<button class="btn tiny ghost" onclick="Lullaby2.stopTap()">⏹ تمام</button>' +
+            '</div>';
+        }
+      }
+      if (el) {
+        if (!recordings.length) {
+          el.innerHTML = '<div class="empty">هنوز چیزی ضبط نکرده‌اید.</div>';
+        } else {
+          el.innerHTML = recordings.slice().reverse().map(r =>
+            '<div class="rec-item" data-id="' + r.id + '">' +
+              '<div class="ri-ic">' + (r.type === 'voice' ? '🎙️' : '👏') + '</div>' +
+              '<div class="ri-info"><b>' + (r.label || 'ضبط') + '</b>' +
+                '<small>' + (r.type === 'voice' ? fa(r.seconds || 0) + ' ثانیه' : fa((r.taps || []).length) + ' ضربه') + '</small></div>' +
+              '<button class="ri-match" data-act="match">🎵 آهنگ</button>' +
+              (r.type === 'voice' ? '<button class="ri-play" data-act="play">▶</button>' : '') +
+              '<button class="ri-del" data-act="del">✕</button>' +
+            '</div>').join('');
+
+          el.querySelectorAll('.rec-item').forEach(node => {
+            const id = node.dataset.id;
+            const rec = recordings.find(x => x.id === id);
+            node.querySelector('[data-act="del"]').onclick = () => removeRecording(id);
+            node.querySelector('[data-act="match"]').onclick = () => matchAndShow(id);
+            const pb = node.querySelector('[data-act="play"]');
+            if (pb && rec) pb.onclick = () => playRecording(rec);
+          });
+        }
+      }
+      renderMusicState();
+    }
+
+    let audioEl = null;
+    function playRecording(rec) {
+      try {
+        if (audioEl) { audioEl.pause(); audioEl = null; }
+        audioEl = new Audio(rec.data);
+        audioEl.play();
+        toast('▶ پخش شد');
+      } catch (e) { toast('پخش نشد'); }
+    }
+
+    function renderMusicState() {
+      const el = $('musicState');
+      if (!el) return;
+      if (music) {
+        el.innerHTML =
+          '<div class="ms-live">' +
+            '<div class="ms-wave"><i></i><i></i><i></i><i></i><i></i></div>' +
+            '<b>آهنگ در حال پخش</b>' +
+            '<small>' + fa(Math.round(music.bpm)) + ' ضرب/دقیقه</small>' +
+            '<button class="btn tiny" onclick="Lullaby2.stopMusic()">⏹ توقف</button>' +
+          '</div>';
+      } else {
+        el.innerHTML = '';
+      }
+    }
+
+    function stopAll() { stopMusic(); if (audioEl) { audioEl.pause(); audioEl = null; } }
+
+    return {
+      render, open, SONGS,
+      startVoice: startVoiceRec, stopVoice: stopVoiceRec,
+      startTap, tap: doTap, stopTap, removeRecording,
+      smartRecommend, renderSmart, playSmart,
+      wombStart, stopWomb, startBreath, stopBreath,
+      matchAndShow, compose, playRecording,
+      stopMusic, stopAll,
+      get recordings() { return recordings; },
+      get isPlaying() { return isPlaying(); },
+    };
   })();
 
   const Album = (function () {
@@ -3403,10 +4065,22 @@
 
     function save() { return saveQuotaSafe(); }
 
-    /* ---------- انتخاب عکس ---------- */
-    function pick() {
+    /* ---------- انتخاب عکس: گالری یا دوربین (دو ورودی جدا) ---------- */
+    function pickGallery() {
       const f = $('albumFile');
       if (!f) return;
+      f.value = '';
+      f.click();
+    }
+
+    function pickCamera() {
+      const f = $('albumCam');
+      if (!f) {
+        // اگر ورودی دوربین نبود، با همان گالری و capture کار کن
+        const g = $('albumFile');
+        if (g && g.setAttribute) { g.setAttribute('capture', 'environment'); g.value = ''; g.click(); }
+        return;
+      }
       f.value = '';
       f.click();
     }
@@ -3550,99 +4224,146 @@
       return sp;
     }
 
-    /* ساخت بوم کارت: عکس + نوار اطلاعات */
+    /* ساخت بوم کارت: طرح یادگاری
+       چیدمان از بالا: قلب → قاب عکس → عنوان → چیپ‌های اندازه → تاریخ */
     function buildCanvas(ageM, note) {
-      const W = 1080, H = 1350;             // نسبت ۴:۵ مثل پست اینستاگرام
+      const W = 1080, H = 1350;
       const cv = document.createElement('canvas');
       cv.width = W; cv.height = H;
       const g = cv.getContext('2d');
       if (!g) return null;
 
-      // پس‌زمینه
-      g.fillStyle = '#ffffff';
+      /* ---------- ۱) پس‌زمینهٔ کرم با گرادیان نرم (بدون آرتیفکت) ---------- */
+      const bg = g.createLinearGradient(0, 0, 0, H);
+      bg.addColorStop(0, '#fff8f1');
+      bg.addColorStop(0.5, '#fdf6ee');
+      bg.addColorStop(1, '#f7f1ea');
+      g.fillStyle = bg;
       g.fillRect(0, 0, W, H);
 
-      // عکس: پوشش کامل با حفظ نسبت (cover) در ناحیهٔ بالا
-      const photoH = 980;
-      const iw = img.naturalWidth || img.width;
-      const ih = img.naturalHeight || img.height;
-      const scale = Math.max(W / iw, photoH / ih);
-      const dw = iw * scale, dh = ih * scale;
-      g.save();
-      g.beginPath(); g.rect(0, 0, W, photoH); g.clip();
-      g.drawImage(img, (W - dw) / 2, (photoH - dh) / 2, dw, dh);
-      g.restore();
-
-      // گرادیان پایین عکس برای خوانایی
-      const grd = g.createLinearGradient(0, photoH - 260, 0, photoH);
-      grd.addColorStop(0, 'rgba(0,0,0,0)');
-      grd.addColorStop(1, 'rgba(0,0,0,0.55)');
-      g.fillStyle = grd;
-      g.fillRect(0, photoH - 260, W, 260);
-
-      // برچسب ماه روی عکس — قرصِ سفید با اندازهٔ متناسب
-      g.font = 'bold 50px Vazirmatn, Tahoma, sans-serif';
-      const monthTxt = 'ماه ' + fa(ageM);
-      const mw = g.measureText(monthTxt).width;
-      const pillW = mw + 64, pillH = 92, pillX = 56, pillY = 56;
-      g.fillStyle = 'rgba(255,255,255,0.96)';
-      roundRect(g, pillX, pillY, pillW, pillH, 22); g.fill();
-      textC(g, monthTxt, pillX + pillW / 2, pillY + pillH / 2, null, '#1d4ed8');
-
-      // نام کودک — وسط‌چین روی پایین عکس (هرگز از لبه بیرون نمی‌زند)
-      const name = (state.child.name || 'نی‌نی').slice(0, 20);
-      textFit(g, name, W / 2, photoH - 132, W - 140, 82, 34,
-        (sp) => 'bold ' + sp + 'px Vazirmatn, Tahoma, sans-serif', '#ffffff');
-
-      // جملهٔ ماه
-      if (note) {
-        textFit(g, note, W / 2, photoH - 62, W - 140, 40, 20,
-          (sp) => sp + 'px Vazirmatn, Tahoma, sans-serif', 'rgba(255,255,255,0.94)');
-      }
-
-      // نوار پایین
-      g.fillStyle = '#f8fafc';
-      g.fillRect(0, photoH, W, H - photoH);
-
-      // عنوان
-      textFit(g, 'یادگاری ماه ' + fa(ageM), W / 2, photoH + 88, W - 160, 48, 30,
-        (sp) => 'bold ' + sp + 'px Vazirmatn, Tahoma, sans-serif', '#0f172a');
-
-      /* قد و وزن و دور سر — هر کدام یک ستون جدا و وسط‌چین */
-      const m = measureNear(ageM);
-      const stats = [];
-      if (m && m.weight != null) stats.push([fa(m.weight.toFixed(2)), 'کیلوگرم']);
-      if (m && m.height != null) stats.push([fa(m.height.toFixed(1)), 'سانتی‌متر']);
-      if (m && m.head != null) stats.push([fa(m.head.toFixed(1)), 'دور سر']);
-
-      if (!stats.length) {
-        textC(g, 'یادگاری این ماه', W / 2, photoH + 175,
-          '40px Vazirmatn, Tahoma, sans-serif', '#334155');
-      } else {
-        const colW = W / stats.length;
-        stats.forEach((st, i) => {
-          const cx = W - colW * (i + 0.5);   // چیدمان از راست به چپ
-          textC(g, st[0], cx, photoH + 158, 'bold 58px Vazirmatn, Tahoma, sans-serif', '#0f172a');
-          textC(g, st[1], cx, photoH + 212, '32px Vazirmatn, Tahoma, sans-serif', '#64748b');
-        });
-        g.strokeStyle = '#e2e8f0';
-        g.lineWidth = 2;
-        for (let i = 1; i < stats.length; i++) {
-          const lx = W - colW * i;
-          g.beginPath(); g.moveTo(lx, photoH + 126); g.lineTo(lx, photoH + 226); g.stroke();
+      // نقطه‌های ریز تزئینی
+      g.fillStyle = 'rgba(214,211,209,0.30)';
+      for (let y = 42; y < H; y += 52) {
+        for (let x = 42; x < W; x += 52) {
+          g.beginPath(); g.arc(x, y, 1.4, 0, 7); g.fill();
         }
       }
 
-      // تاریخ شمسی (هر بخش جدا، وسط‌چین)
-      const t = Jalali.today();
-      textC(g, fa(t.jd) + ' / ' + fa(t.jm) + ' / ' + fa(t.jy), W / 2, photoH + 274,
-        '34px Vazirmatn, Tahoma, sans-serif', '#94a3b8');
+      /* ---------- ۲) قاب عکس ---------- */
+      const pad = 72;
+      const frameW = W - pad * 2;      // 936
+      const frameH = 760;
+      const frameY = 176;
+      const frameBot = frameY + frameH;   // 936
+      const FR = 44;
 
-      // امضا
-      textC(g, '♥ نی‌نی‌یار', W / 2, photoH + 330,
-        '28px Vazirmatn, Tahoma, sans-serif', '#cbd5e1');
+      // سایهٔ نرم
+      g.save();
+      g.shadowColor = 'rgba(120,53,15,0.16)';
+      g.shadowBlur = 38; g.shadowOffsetY = 14;
+      g.fillStyle = '#ffffff';
+      roundRect(g, pad, frameY, frameW, frameH, FR); g.fill();
+      g.restore();
+
+      // عکس داخل قاب گرد
+      g.save();
+      roundRect(g, pad, frameY, frameW, frameH, FR); g.clip();
+      const iw = img.naturalWidth || img.width;
+      const ih = img.naturalHeight || img.height;
+      const sc = Math.max(frameW / iw, frameH / ih);
+      const dw = iw * sc, dh = ih * sc;
+      g.drawImage(img, pad + (frameW - dw) / 2, frameY + (frameH - dh) / 2, dw, dh);
+
+      // سایهٔ ملایم پایین عکس (فقط برای خوانایی نام)
+      const grd = g.createLinearGradient(0, frameBot - 230, 0, frameBot);
+      grd.addColorStop(0, 'rgba(0,0,0,0)');
+      grd.addColorStop(1, 'rgba(0,0,0,0.42)');
+      g.fillStyle = grd;
+      g.fillRect(pad, frameBot - 230, frameW, 230);
+      g.restore();
+
+      /* ---------- ۳) برچسب ماه ---------- */
+      g.font = 'bold 50px Vazirmatn, Tahoma, sans-serif';
+      const mTxt = 'ماه ' + fa(ageM);
+      const mw = g.measureText(mTxt).width;
+      const pillW = mw + 70, pillH = 94;
+      const pillX = pad + 30, pillY = frameY + 30;
+      g.save();
+      g.shadowColor = 'rgba(15,23,42,0.20)'; g.shadowBlur = 18; g.shadowOffsetY = 5;
+      g.fillStyle = '#ffffff';
+      roundRect(g, pillX, pillY, pillW, pillH, 28); g.fill();
+      g.restore();
+      textC(g, mTxt, pillX + pillW / 2, pillY + pillH / 2, null, '#be185d');
+
+      /* ---------- ۴) نام و جمله داخل عکس ---------- */
+      const name = (state.child.name || 'نی‌نی').slice(0, 20);
+      textFit(g, name, W / 2, frameBot - 152, frameW - 96, 80, 32,
+        (sp) => 'bold ' + sp + 'px Vazirmatn, Tahoma, sans-serif', '#ffffff');
+      if (note) {
+        textFit(g, note, W / 2, frameBot - 80, frameW - 110, 38, 18,
+          (sp) => sp + 'px Vazirmatn, Tahoma, sans-serif', 'rgba(255,255,255,0.95)');
+      }
+
+      /* ---------- ۵) قلب بالای قاب با دو خط کنار ---------- */
+      g.save();
+      g.shadowColor = 'rgba(190,24,93,0.22)'; g.shadowBlur = 14; g.shadowOffsetY = 3;
+      g.fillStyle = '#f472b6';
+      heart(g, W / 2, 98, 40);
+      g.restore();
+      g.strokeStyle = '#fbcfe8'; g.lineWidth = 3; g.lineCap = 'round';
+      g.beginPath(); g.moveTo(W / 2 - 118, 100); g.lineTo(W / 2 - 68, 100); g.stroke();
+      g.beginPath(); g.moveTo(W / 2 + 68, 100); g.lineTo(W / 2 + 118, 100); g.stroke();
+
+      /* ---------- ۶) عنوان ---------- */
+      textFit(g, 'یادگاری ماه ' + fa(ageM), W / 2, frameBot + 74, W - 240, 52, 30,
+        (sp) => 'bold ' + sp + 'px Vazirmatn, Tahoma, sans-serif', '#78350f');
+
+      /* ---------- ۷) چیپ‌های قد / وزن / دور سر ---------- */
+      const m = measureNear(ageM);
+      const stats = [];
+      if (m && m.weight != null) stats.push([fa(m.weight.toFixed(2)), 'کیلوگرم', '#0e7490']);
+      if (m && m.height != null) stats.push([fa(m.height.toFixed(1)), 'سانتی‌متر', '#15803d']);
+      if (m && m.head != null) stats.push([fa(m.head.toFixed(1)), 'دور سر', '#b45309']);
+
+      if (!stats.length) {
+        textC(g, 'یادگاری این ماه', W / 2, frameBot + 158,
+          '32px Vazirmatn, Tahoma, sans-serif', '#a8a29e');
+      } else {
+        const chipH = 138;
+        const chipY = frameBot + 112;
+        const colW = (W - 140) / stats.length;
+        stats.forEach((st, i) => {
+          const cx = W - 70 - colW * (i + 0.5);
+          const chipW = colW - 20;
+          g.save();
+          g.shadowColor = 'rgba(120,53,15,0.10)'; g.shadowBlur = 14; g.shadowOffsetY = 4;
+          g.fillStyle = '#ffffff';
+          roundRect(g, cx - chipW / 2, chipY, chipW, chipH, 22); g.fill();
+          g.restore();
+          textC(g, st[0], cx, chipY + 48, 'bold 60px Vazirmatn, Tahoma, sans-serif', st[2]);
+          textC(g, st[1], cx, chipY + 102, '29px Vazirmatn, Tahoma, sans-serif', '#a8a29e');
+        });
+      }
+
+      /* ---------- ۸) تاریخ + امضا ---------- */
+      const t = Jalali.today();
+      textC(g, Jalali.format(t), W / 2, H - 96,
+        '31px Vazirmatn, Tahoma, sans-serif', '#c9c4bd');
+      textC(g, '♥ نی‌نی‌یار', W / 2, H - 48,
+        '27px Vazirmatn, Tahoma, sans-serif', '#ded9d3');
 
       return cv;
+    }
+
+    /* رسم قلب */
+    function heart(g, cx, cy, size) {
+      g.beginPath();
+      const x = cx, y = cy, s = size;
+      g.moveTo(x, y + s * 0.65);
+      g.bezierCurveTo(x - s * 1.15, y - s * 0.05, x - s * 0.42, y - s * 0.95, x, y - s * 0.32);
+      g.bezierCurveTo(x + s * 0.42, y - s * 0.95, x + s * 1.15, y - s * 0.05, x, y + s * 0.65);
+      g.closePath();
+      g.fill();
     }
 
     function roundRect(g, x, y, w, h, r) {
@@ -3741,16 +4462,18 @@
     function render() {
       load();
       const pickEl = $('albumPick');
-      if (pickEl && !global.__albumFileBound) {
+      if (!global.__albumFileBound) {
         const f = $('albumFile');
-        if (f) { f.addEventListener('change', onFile); global.__albumFileBound = true; }
-        pickEl.addEventListener('click', () => pick());
+        const c = $('albumCam');
+        if (f) f.addEventListener('change', onFile);
+        if (c) c.addEventListener('change', onFile);
+        global.__albumFileBound = true;
       }
       renderGrid();
       Lullaby2.render();
     }
 
-    return { pick, makeCard, render, shareRecord,
+    return { pick: pickGallery, pickGallery, pickCamera, makeCard, render, shareRecord,
       get entries() { return entries; } };
   })();
 

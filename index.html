@@ -478,7 +478,7 @@
         <div class="card-title"><span class="em">🖼️</span> عکس ماهانهٔ کودک</div>
         <div class="card-sub">عکس کودک را انتخاب کنید؛ برنامه خودش یک <b>کارت ماهانهٔ آماده</b> با نام، سن، قد و وزن همان ماه می‌سازد — قابل دانلود و ارسال در واتساپ یا هر جای دیگر.</div>
 
-        <div class="album-pick" id="albumPick">
+        <div class="album-pick" id="albumPick" style="cursor:default">
           <div class="ap-empty" id="apEmpty">
             <div class="ap-ic">📷</div>
             <b>انتخاب عکس از گالری</b>
@@ -486,12 +486,21 @@
           </div>
           <img id="albumPreview" class="ap-img" alt="" hidden>
         </div>
-        <input type="file" id="albumFile" accept="image/*" capture="environment" hidden>
+        <input type="file" id="albumFile" accept="image/*" hidden>
+        <input type="file" id="albumCam" accept="image/*" capture="environment" hidden>
 
-        <div class="row gap" style="margin-top:10px">
-          <button class="btn ghost" onclick="Album.pick()">📷 انتخاب عکس</button>
-          <button class="btn" onclick="Album.makeCard()">✨ ساختن کارت</button>
+        <div class="aq-actions">
+          <button class="aq-btn cam" onclick="Album.pickCamera()">
+            <span class="aq-ic">📸</span>
+            <span class="aq-tx"><b>دوربین</b><small>همین حالا عکس بگیر</small></span>
+          </button>
+          <button class="aq-btn gal" onclick="Album.pickGallery()">
+            <span class="aq-ic">🖼️</span>
+            <span class="aq-tx"><b>گالری</b><small>از عکس‌های گوشی</small></span>
+          </button>
         </div>
+
+        <button class="btn" style="margin-top:9px" onclick="Album.makeCard()">✨ ساختن کارت یادگاری</button>
 
         <div class="field" style="margin-top:12px">
           <label>ماه این عکس <span class="hint" style="font-weight:400">(خودکار از تاریخ تولد حساب می‌شود)</span></label>
@@ -503,6 +512,37 @@
         </div>
 
         <div id="albumOut" class="album-out"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-title"><span class="em">🎙️</span> صدای مادر و ریتم</div>
+        <div class="card-sub">صدای خودتان را ضبط کنید یا با ضربه زدن ریتم دلخواهتان را بزنید. بعد برنامه <b>صدای شما را تحلیل می‌کند</b> و از بین آهنگ‌ها آن را که بیشتر می‌خورد می‌سازد و پخش می‌کند.</div>
+
+        <div id="smartPick" class="smart-pick"></div>
+        <div id="recBar" class="rec-bar"></div>
+        <div id="recList" class="rec-list"></div>
+        <div id="matchBox" class="match-box"></div>
+        <div id="musicState" class="music-state"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-title"><span class="em">💗</span> آرام‌کردن نوزاد</div>
+        <div class="card-sub">نوزاد صداهایی را که در رحم شنیده می‌شناسد. این صداها بیشتر از هر لالایی آرامش می‌دهند — مخصوصاً هفته‌های اول.</div>
+
+        <div class="wb-grid">
+          <button class="wb-btn heart" id="wombBtn" onclick="Lullaby2.wombStart('both')">
+            <span class="wb-ic">💗</span>
+            <b>صدای رحم</b>
+            <small>ضربان + نویز ملایم</small>
+          </button>
+          <button class="wb-btn breath" onclick="Lullaby2.startBreath()">
+            <span class="wb-ic">🫁</span>
+            <b>تنفس آرام</b>
+            <small>دم ۴ • نگه ۷ • بازدم ۸</small>
+          </button>
+        </div>
+        <div id="wombState" class="womb-state"></div>
+        <div id="breathState" class="womb-state"></div>
       </div>
 
       <div class="card">

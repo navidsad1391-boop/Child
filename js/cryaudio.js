@@ -204,40 +204,67 @@
 
     const sec = n / SAMPLE_HZ;
 
-    // فریم‌های بلند
+    /* ---------- کفِ نویز تطبیقی ----------
+       باگ واقعی: آستانهٔ ثابت 0.012، گریهٔ آرام (نوزاد کم‌صدا، اتاق آرام،
+       یا میکروفون دور) را «گریه نیست» می‌گفت. حالا سطح نویز پس‌زمینه را
+       از خودِ ضبط حساب می‌کنیم و نسبت به آن می‌سنجیم. */
+    const rmsSorted = fr.map(function (f) { return f.rms; }).sort(function (a, b) { return a - b; });
+    /* صدک ۱۰ (نه ۲۵): در یک ضبط کوتاه ممکن است کل مدت گریه باشد،
+       پس کف نویز باید از پایین‌ترین بخش سیگنال گرفته شود. */
+    const p10 = rmsSorted[Math.floor(rmsSorted.length * 0.10)] || 0.002;
+    const p90 = rmsSorted[Math.floor(rmsSorted.length * 0.90)] || p10;
+    // «سکوت» واقعی: اگر پایین‌ترین دهک خودش نزدیک صفرست، اتاق آرام است
+    const isQuietRoom = p10 < 0.004;
+    // کف نویز = کمینهٔ صدک ۱۰ و سقف ۰.۰۰۶ (بیشتر از آن یعنی محیط پرسروصداست)
+    const noiseFloor = isQuietRoom ? p10 : Math.min(p10, 0.006);
+    /* آستانهٔ «صدا هست»: در اتاق آرام خیلی پایین (۰.۰۰۴) تا گریهٔ آرام هم
+       گرفته شود؛ در محیط شلوغ نسبت به کف نویز. */
+    const loudTh = isQuietRoom
+      ? 0.0045
+      : Math.max(0.006, Math.min(0.02, noiseFloor * 1.8));
+    // سیگنال بالاتر از نویز — هرچه بیشتر، اطمینان بیشتر
+    const snr = noiseFloor > 0.0001 ? p90 / noiseFloor : 1;
+
     let loudN = 0, sumRms = 0, maxRms = 0;
     fr.forEach(function (f) {
       sumRms += f.rms;
       if (f.rms > maxRms) maxRms = f.rms;
-      if (f.rms > 0.012) loudN++;
+      if (f.rms > loudTh) loudN++;
     });
     const avgRms = sumRms / n;
     const loudRatio = loudN / n;
 
-    // فریم‌های واکه‌ای در بازهٔ گریه
+    // فریم‌های واکه‌ای در بازهٔ گریه (با آستانهٔ تطبیقی)
     const cryVoiced = fr.filter(function (f) {
-      return f.voiced && f.rms > 0.010 && f.f0 >= CRY_F0_MIN && f.f0 <= CRY_F0_MAX && f.harm > 0.35;
+      return f.voiced && f.rms > loudTh && f.f0 >= CRY_F0_MIN && f.f0 <= CRY_F0_MAX && f.harm > 0.28;
     });
     const voicedRatio = cryVoiced.length / n;
 
-    // هارمونیسیتی
     const harmAvg = cryVoiced.length
       ? cryVoiced.reduce(function (a, b) { return a + b.harm; }, 0) / cryVoiced.length
       : 0;
 
-    // روشنی
     const brightAvg = cryVoiced.length
       ? cryVoiced.reduce(function (a, b) { return a + b.bright; }, 0) / cryVoiced.length
       : 0;
 
-    // F0 میانه
+    /* F0 خام از همهٔ فریم‌های واکه‌ای (بدون فیلتر بازهٔ گریه)
+       تا بتوانیم صدای بزرگسال را از گریه جدا کنیم. */
+    const anyVoiced = fr.filter(function (f) { return f.voiced && f.rms > loudTh && f.harm > 0.2; });
+    let f0raw = 0;
+    if (anyVoiced.length) {
+      const a2 = anyVoiced.map(function (f) { return f.f0; }).sort(function (a, b) { return a - b; });
+      f0raw = a2[Math.floor(a2.length / 2)];
+    }
+
     let f0med = 0;
     if (cryVoiced.length) {
       const arr = cryVoiced.map(function (f) { return f.f0; }).sort(function (a, b) { return a - b; });
       f0med = arr[Math.floor(arr.length / 2)];
     }
+    // محدودهٔ واقعی‌تر: گریهٔ آرام نوزاد تا ۹۰۰ و جیغ تا ۱۱۰۰ هم پذیرفته می‌شود
+    const f0InCry = cryVoiced.filter(function (f) { return f.f0 >= CRY_F0_MIN && f.f0 <= CRY_F0_MAX; }).length;
 
-    // پایداری F0
     let f0cv = 1;
     if (cryVoiced.length > 1) {
       const mean = cryVoiced.reduce(function (a, b) { return a + b.f0; }, 0) / cryVoiced.length;
@@ -245,62 +272,111 @@
       f0cv = Math.sqrt(varr) / (mean || 1);
     }
 
-    // تداوم: طولانی‌ترین رشتهٔ پیوستهٔ فریم‌های گریه
+    // تداوم: طولانی‌ترین رشتهٔ پیوسته
     let best = 0, cur = 0;
-    const isCryFrame = function (f) { return f.voiced && f.rms > 0.010 && f.f0 >= CRY_F0_MIN && f.f0 <= CRY_F0_MAX; };
+    const isCryFrame = function (f) {
+      return f.voiced && f.rms > loudTh && f.f0 >= CRY_F0_MIN && f.f0 <= CRY_F0_MAX;
+    };
     fr.forEach(function (f) {
       if (isCryFrame(f)) { cur++; if (cur > best) best = cur; } else cur = 0;
     });
     const longestCrySec = best / SAMPLE_HZ;
 
-    /* امتیاز ۰..۱۰۰ */
+    /* امتیاز ۰..۱۰۰ — با وزن‌دهی به شواهد چندگانه */
     let score = 0;
     const why = [];
 
-    // انرژی
-    if (loudRatio > 0.55) { score += 22; why.push('صدای بلند و پیوسته'); }
+    // ۱) انرژی
+    if (loudRatio > 0.55) { score += 20; why.push('صدای بلند و پیوسته'); }
     else if (loudRatio > 0.30) { score += 14; why.push('صدای متوسط'); }
-    else if (loudRatio > 0.12) { score += 5; }
+    else if (loudRatio > 0.10) { score += 8; why.push('صدا هست'); }
+    else if (loudRatio > 0.04) { score += 3; }
 
-    // فرکانس پایه در بازهٔ گریه
+    // ۲) فرکانس پایه در بازهٔ گریه
     if (cryVoiced.length && f0med >= CRY_F0_MIN && f0med <= CRY_F0_MAX) {
       score += 26; why.push('فرکانس پایه ' + Math.round(f0med) + ' هرتز (بازهٔ گریه)');
-    } else if (cryVoiced.length && f0med >= 200 && f0med < CRY_F0_MIN) {
-      score += 8;
-    } else if (cryVoiced.length && f0med > CRY_F0_MAX && f0med < 1100) {
-      score += 10; // جیغ
+    } else if (cryVoiced.length && f0med >= 190 && f0med < CRY_F0_MIN) {
+      score += 14; why.push('فرکانس پایین — گریهٔ آرام');
+    } else if (cryVoiced.length && f0med > CRY_F0_MAX && f0med < 1200) {
+      score += 15; why.push('جیغ');
     }
 
-    // هارمونیسیتی = وجود صدای «کردار» نه نویز
-    if (harmAvg > 0.62) score += 20;
-    else if (harmAvg > 0.45) score += 13;
-    else if (harmAvg > 0.30) score += 6;
+    // ۳) هارمونیسیتی
+    if (harmAvg > 0.60) score += 18;
+    else if (harmAvg > 0.42) score += 13;
+    else if (harmAvg > 0.28) score += 7;
 
-    // نسبت فریم‌های واکه‌ای گریه
-    if (voicedRatio > 0.45) score += 18;
-    else if (voicedRatio > 0.22) score += 11;
-    else if (voicedRatio > 0.10) score += 5;
+    // ۴) نسبت فریم‌های واکه‌ای
+    if (voicedRatio > 0.40) score += 18;
+    else if (voicedRatio > 0.20) score += 12;
+    else if (voicedRatio > 0.08) score += 6;
 
-    // تداوم
+    // ۵) تداوم
     if (longestCrySec >= 1.0) score += 14;
-    else if (longestCrySec >= 0.4) score += 8;
-    else if (longestCrySec >= 0.15) score += 3;
+    else if (longestCrySec >= 0.4) score += 9;
+    else if (longestCrySec >= 0.15) score += 4;
+
+    /* ۶) سیگنال به نویز — فقط وقتی صدا از پس‌زمینه جدا هست.
+       این باعث می‌شود گریهٔ کم‌صدا در اتاق آرام هم گرفته شود
+       و در عوض همهمهٔ محیط نمره نگیرد. */
+    if (snr > 6 && loudN >= 4) { score += 8; why.push('صدا از پس‌زمینه جدا و واضح است'); }
+    else if (snr > 3 && loudN >= 3) { score += 4; }
+
+    /* ۷) جبران کم‌صدایی (AUTO-GAIN منطقی):
+       اگر کل سیگنال ضعیف ولی شکلش شبیه گریه است (F0 در بازه + هارمونی خوب)،
+       جریمهٔ انرژی نباید تشخیص را از بین ببرد. */
+    const cryShape = (f0med >= CRY_F0_MIN && f0med <= CRY_F0_MAX) && harmAvg > 0.34 && longestCrySec >= 0.3;
+    if (cryShape && avgRms < 0.02) {
+      score += 12;
+      why.push('صدای آرام ولی با الگوی گریه');
+    }
 
     score = Math.min(100, score);
 
-    /* طبقه‌بندی صادقانه */
+    /* ---------- طبقه‌بندی ----------
+       آستانه پایین‌تر آمد (۶۸ → ۵۲) چون نوزاد لزوماً بلند گریه نمی‌کند.
+       برای «گریه» باید یا امتیاز بالا باشد یا شواهد شکل گریه. */
     let verdict, label, tone;
-    if (score >= 68 && longestCrySec >= 0.4) {
-      verdict = 'cry'; label = 'صدای گریه تشخیص داده شد'; tone = 'ok';
-    } else if (score >= 42) {
-      verdict = 'maybe'; label = 'شاید گریه — اطمینان کافی نیست'; tone = 'warn';
+    /* نویز (صدای محیط، جاروبرقی، تلویزیون) هارمونیسیتی پایین و
+       فرکانس پایهٔ نامشخص دارد. گریه همیشه «واکه‌ای» است.
+       پس بدون شاهد واکه‌ای واقعی، هرچقدر هم بلند، گریه نیست. */
+    const hasVoiceEvidence = cryVoiced.length >= Math.max(6, n * 0.05) && harmAvg >= 0.25;
+    const strongCry = score >= 52 && hasVoiceEvidence && (longestCrySec >= 0.3 || cryShape);
+    const likelyCry = score >= 52;
+    const maybeCry = score >= 34;
+
+    if (strongCry || (score >= 60 && longestCrySec >= 0.2)) {
+      verdict = 'cry';
+      label = 'صدای گریه تشخیص داده شد';
+      tone = 'ok';
+    } else if (!hasVoiceEvidence) {
+      verdict = 'not-cry';
+      /* پیام دقیق بر اساس آنچه شنیده شد، نه یک جملهٔ کلی */
+      if (avgRms < loudTh || loudN === 0) {
+        label = 'سکوت است — صدایی شنیده نشد';
+      } else if (f0raw > 0 && f0raw < ADULT_F0_MAX) {
+        label = 'صدای بزرگسال است، نه گریهٔ نوزاد';
+      } else if (harmAvg < 0.22) {
+        label = 'صدای محیط است — الگوی گریه (واکه) ندارد';
+      } else {
+        label = 'این صدا گریهٔ نوزاد نیست';
+      }
+      tone = 'bad';
+    } else if (likelyCry || maybeCry) {
+      verdict = 'maybe';
+      label = 'احتمالاً گریه — با اطمینان کمتر';
+      tone = 'warn';
     } else {
-      verdict = 'not-cry'; label = 'این صدا گریهٔ نوزاد نیست'; tone = 'bad';
+      verdict = 'not-cry';
+      label = 'این صدا گریهٔ نوزاد نیست';
+      tone = 'bad';
     }
 
-    // اگر صدای بزرگسال یا محیط باشد
-    if (f0med > 0 && f0med < ADULT_F0_MAX && score < 50) {
-      verdict = 'not-cry'; label = 'صدای بزرگسال یا محیط به نظر می‌رسد'; tone = 'bad';
+    // صدای بزرگسال: فقط اگر واقعاً پایین و بدون الگوی گریه باشد
+    if (f0med > 0 && f0med < ADULT_F0_MAX && score < 40 && longestCrySec < 0.4) {
+      verdict = 'not-cry';
+      label = 'صدای بزرگسال یا محیط به نظر می‌رسد';
+      tone = 'bad';
     }
 
     return {
@@ -311,10 +387,13 @@
         loudRatio: +loudRatio.toFixed(2),
         voicedRatio: +voicedRatio.toFixed(2),
         f0: Math.round(f0med),
+        f0raw: Math.round(f0raw),
         harm: +harmAvg.toFixed(2),
         bright: Math.round(brightAvg),
         longestCry: +longestCrySec.toFixed(1),
         avgRms: +avgRms.toFixed(4),
+        snr: +snr.toFixed(1),
+        noiseFloor: +noiseFloor.toFixed(4),
       },
       why: why,
       cryFrames: cryVoiced,

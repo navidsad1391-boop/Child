@@ -1,0 +1,112 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#F4F6FB"
+    android:fillViewport="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="22dp">
+
+        <ImageView
+            android:layout_width="96dp"
+            android:layout_height="96dp"
+            android:layout_gravity="center_horizontal"
+            android:layout_marginTop="14dp"
+            android:contentDescription="@string/app_name"
+            android:src="@drawable/ic_launcher" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:gravity="center"
+            android:text="نی‌نی‌یار"
+            android:textColor="#0F172A"
+            android:textSize="26sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:gravity="center"
+            android:text="دستیار مراقبت از نوزاد"
+            android:textColor="#64748B"
+            android:textSize="14sp" />
+
+        <!-- نمونهٔ کارت یادگاری: نشان می‌دهد برنامه چه می‌سازد -->
+        <ImageView
+            android:layout_width="match_parent"
+            android:layout_height="230dp"
+            android:layout_marginTop="16dp"
+            android:adjustViewBounds="true"
+            android:contentDescription="نمونهٔ کارت ماهانه"
+            android:scaleType="centerCrop"
+            android:src="@drawable/welcome_card" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="18dp"
+            android:text="برای کار کامل، دو اجازه لازم است:"
+            android:textColor="#0F172A"
+            android:textSize="15sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:lineSpacingMultiplier="1.5"
+            android:text="📷  دوربین — سنجش زردی نوزاد و عکس ماهانه\n🎤  میکروفون — تشخیص گریه و ضبط لالایی شما"
+            android:textColor="#334155"
+            android:textSize="13.5sp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:background="#EFF6FF"
+            android:lineSpacingMultiplier="1.5"
+            android:padding="12dp"
+            android:text="اولین باری که دوربین یا میکروفون را روشن کنید، اندروید پنجرهٔ اجازه نشان می‌دهد؛ «Allow / اجازه می‌دهم» را بزنید. اگر یک بار رد کردید: تنظیمات → برنامه‌ها → نی‌نی‌یار → مجوزها."
+            android:textColor="#1E40AF"
+            android:textSize="12sp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:lineSpacingMultiplier="1.4"
+            android:text="همهٔ اطلاعات کودک فقط روی همین گوشی ذخیره می‌شود و به هیچ سروری نمی‌رود."
+            android:textColor="#94A3B8"
+            android:textSize="11.5sp" />
+
+        <Button
+            android:id="@+id/welcomeStart"
+            android:layout_width="match_parent"
+            android:layout_height="52dp"
+            android:layout_marginTop="20dp"
+            android:backgroundTint="#2563EB"
+            android:text="شروع — اجازه‌ها را می‌دهم"
+            android:textColor="#FFFFFF"
+            android:textSize="15sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/welcomeSkip"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:layout_marginBottom="18dp"
+            android:gravity="center"
+            android:padding="8dp"
+            android:text="فعلاً رد کن"
+            android:textColor="#64748B"
+            android:textSize="13sp" />
+    </LinearLayout>
+</ScrollView>

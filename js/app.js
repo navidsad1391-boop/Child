@@ -2250,11 +2250,16 @@
     function permCardHtml() {
       const g = permSteps();
       if (!g) return '';
-      return '<div class="cd-head"><span class="cd-ic">' + g.icon + '</span>' +
+      const install = (g.apk ? '<div class="cd-install">' +
+        '<div class="ci-t"><b>📲 نسخهٔ نصبی نی‌نی‌یار</b>' +
+        '<small>یک برنامهٔ مستقل با دوربین و میکروفون باز — آیکون می‌آید روی صفحهٔ اصلی</small></div>' +
+        '<button class="btn tiny cd-act" onclick="Jaundice.openApk()">💾 دانلود APK</button>' +
+        '</div>' : '');
+      return install + '<div class="cd-head"><span class="cd-ic">' + g.icon + '</span>' +
         '<div class="cd-tt"><b>' + g.title + '</b><small>' + g.body + '</small></div></div>' +
         '<ol class="cd-steps">' + g.steps.map(function (x) { return '<li>' + x + '</li>'; }).join('') + '</ol>' +
         (g.action ? '<button class="btn tiny cd-act" onclick="Jaundice.openInChrome()">🌐 باز کردن در Chrome</button>' : '') +
-        (g.apk ? '<button class="btn tiny ghost cd-apk" onclick="Jaundice.openApk()">💾 گرفتن نسخهٔ نصبی (APK)</button>' : '') +
+
         (g.showLink ? '<div class="cd-link"><span>' + location.origin + '/Child/</span>' +
           '<button class="btn tiny ghost" onclick="Jaundice.copyLink()">📋 کپی لینک</button></div>' : '');
     }
@@ -2275,7 +2280,7 @@
 
     /* دانلود نسخهٔ نصبی اندروید (APK امضاشده) */
     function openApk() {
-      const url = 'https://github.com/navidsad1391-boop/Child/releases/latest';
+      const url = 'https://github.com/navidsad1391-boop/Child/releases/download/apk-v1.0.0/niniyar-1.0.0.apk';
       try {
         const w = global.open(url, '_blank');
         if (!w) location.href = url;

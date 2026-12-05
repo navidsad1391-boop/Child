@@ -5,7 +5,7 @@
    راهبرد: صفحه و کدها «اول شبکه، بعد کش» (تا آپدیت‌ها فوری بیایند)،
             تصویر و فونت «اول کش» (سریع و آفلاین).
    ========================================================================== */
-const V = 'niniyar-v14';
+const V = 'niniyar-v15';
 const SHELL = [
   './',
   './index.html',
@@ -28,7 +28,6 @@ const SHELL = [
   './assets/icon-192.png',
   './assets/icon-512.png',
   './assets/card-frame-empty.jpg',
-  './assets/milestone-card-7month.jpg',
 ];
 
 self.addEventListener('install', (e) => {

@@ -653,6 +653,10 @@
     function quickAdd() {
       const inp = $('qmWeight');
       if (!inp) return;
+      if (!state.child.birth) {
+        toast('اول تاریخ تولد کودک را در پروفایل وارد کنید');
+        return openProfile();
+      }
       const v = num(inp.value);
       if (isNaN(v) || v <= 0) return toast('وزن را درست وارد کنید');
       const t = Jalali.today();
@@ -679,6 +683,10 @@
     }
 
     function add() {
+      if (!state.child.birth) {
+        toast('اول تاریخ تولد کودک را در پروفایل وارد کنید');
+        return openProfile();
+      }
       const d = parseDate($('mDate').value);
       if (!d) return toast('تاریخ را به شکل ۱۴۰۴/۰۱/۰۱ وارد کنید');
       let w = num($('mWeight').value);

@@ -148,12 +148,19 @@ WHO و AAP توصیه می‌کنند. برنامهٔ واکسیناسیون ه�
 - دکمهٔ برگشت گوشی صفحه‌های داخلی را می‌بندد، نه اپ را
 - HTTPS اجباری، localStorage فعال برای داده‌های کودک، و آفلاین با Service Worker
 
+### صفحهٔ خوش‌آمد
+اولین اجرا، `WelcomeActivity` توضیح می‌دهد چه دو اجازه‌ای لازم است (دوربین/میکروفون)،
+مسیر تنظیمات را می‌گوید، نمونهٔ کارت یادگاری را نشان می‌دهد و مستقیم وارد برنامه می‌شود.
+
+### دانلود آماده
+آخرین APK امضاشده: **Releases → `apk-v1.0.0` → `niniyar-1.0.0.apk`**
+
 ### ساخت خروجی امضاشده
 1. یک keystore بسازید و در Secretهای مخزن ذخیره کنید (مایکت امضای ثابت می‌خواهد):
    - `MYKET_KEYSTORE_B64` = خروجی `base64 -w0 release.jks`
    - `MYKET_KEYSTORE_PASSWORD`، `MYKET_KEY_ALIAS`، `MYKET_KEY_PASSWORD`
-2. تب **Actions → Build Myket APK → Run workflow**
-3. APK از **Artifacts** دانلود و در پنل مایکت آپلود می‌شود.
+2. تب **Actions → Build Myket APK → Run workflow** (بدون Secret هم بیلد می‌شود و APK نصب‌شدنی می‌دهد)
+3. APK در **Artifacts** و همچنین به‌صورت **Release** منتشر می‌شود؛ همان فایل در پنل مایکت آپلود می‌شود.
 
 | فیلد | مقدار |
 |---|---|

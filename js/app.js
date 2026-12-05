@@ -4196,8 +4196,16 @@
       if (inp) inp.value = fa(String(ageM));
 
       const note = ($('albumNote') ? $('albumNote').value : '').trim().slice(0, 70);
-      const card = buildCanvas(ageM, note);
-      if (!card) return;
+
+      /* اول قاب آمادهٔ گل را امتحان کن؛ اگر بارگذاری نشد، طرح ترسیمی */
+      loadFrame((f) => {
+        const card = f ? buildWithFrame(f, ageM) : buildCanvas(ageM, note);
+        if (!card) return toast('ساخت کارت ناموفق بود');
+        finishCard(card, ageM, note);
+      });
+    }
+
+    function finishCard(card, ageM, note) {
 
       // JPEG با کیفیت بالا: یک‌دهم حجم PNG، برای ارسال در واتساپ هم بهتر است
       const dataUrl = card.toDataURL('image/jpeg', 0.9);
@@ -4269,6 +4277,24 @@
       if (color) g.fillStyle = color;
       g.fillText(text, cx, y);
       return sp;
+    }
+
+    /* ---------- قاب آمادهٔ گل (تصویر تولیدشده) ----------
+       مختصات دایرهٔ خالی قاب در فایل ۹۲۸×۱۱۵۲:
+       مرکز (۴۶۷، ۶۰۵)، شعاع ۲۰۴ */
+    const FRAME_SRC = 'assets/card-frame-empty.jpg';
+    const FRAME = { w: 928, h: 1152, cx: 467, cy: 605, r: 204 };
+    let frameImg = null, frameTried = false;
+
+    function loadFrame(cb) {
+      if (frameImg) return cb(frameImg);
+      if (frameTried) return cb(null);
+      frameTried = true;
+      const im = new Image();
+      im.crossOrigin = 'anonymous';
+      im.onload = () => { frameImg = im; cb(im); };
+      im.onerror = () => { cb(null); };
+      im.src = FRAME_SRC;
     }
 
     /* ساخت بوم کارت: طرح گل‌دوزی
@@ -4424,6 +4450,69 @@
       textC(g, '♥ نی‌نی‌یار', cx, H - 40,
         '26px Vazirmatn, Tahoma, sans-serif', '#e7cad6');
 
+      return cv;
+    }
+
+    /* ---------- ساخت کارت روی قاب گل آماده ---------- */
+    function buildWithFrame(frame, ageM) {
+      const W = 1080, H = 1350;
+      const cv = document.createElement('canvas');
+      cv.width = W; cv.height = H;
+      const g = cv.getContext('2d');
+      if (!g) return null;
+
+      /* قاب را تا لبه‌های کارت بکش (نسبت‌ها یکسان است: ۹۲۸×۱۱۵۲ ≈ ۱۰۸۰×۱۳۵۰) */
+      g.drawImage(frame, 0, 0, W, H);
+
+      const sc = W / FRAME.w;
+      const cx = FRAME.cx * sc;
+      const cy = FRAME.cy * sc;
+      const r = FRAME.r * sc;
+
+      /* عکس کودک داخل دایرهٔ خالی */
+      const iw = img.naturalWidth || img.width;
+      const ih = img.naturalHeight || img.height;
+      if (!iw || !ih) return null;
+
+      g.save();
+      g.beginPath();
+      g.arc(cx, cy, r - 2, 0, Math.PI * 2);
+      g.clip();
+      const cover = Math.max((r * 2) / iw, (r * 2) / ih);
+      const dw = iw * cover, dh = ih * cover;
+      g.drawImage(img, cx - dw / 2, cy - dh / 2, dw, dh);
+      g.restore();
+
+      /* حلقهٔ نازک سفید روی لبهٔ عکس تا مرز تمیز شود */
+      g.strokeStyle = 'rgba(255,255,255,0.85)';
+      g.lineWidth = 4;
+      g.beginPath(); g.arc(cx, cy, r - 3, 0, Math.PI * 2); g.stroke();
+
+      /* چیپ‌های قد/وزن/دور سر در پایین کارت */
+      const m = measureNear(ageM);
+      const stats = [];
+      if (m && m.weight != null) stats.push([fa(m.weight.toFixed(2)), 'کیلوگرم', '#0e7490']);
+      if (m && m.height != null) stats.push([fa(m.height.toFixed(1)), 'سانتی‌متر', '#15803d']);
+      if (m && m.head != null) stats.push([fa(m.head.toFixed(1)), 'دور سر', '#b45309']);
+
+      if (stats.length) {
+        const chipH = 84;
+        const chipY = H - 132;
+        stats.forEach((st, i) => {
+          const chipW = 250;
+          const gap = 22;
+          const totalW = stats.length * chipW + (stats.length - 1) * gap;
+          const startX = (W - totalW) / 2;
+          const x = startX + i * (chipW + gap);
+          g.save();
+          g.shadowColor = 'rgba(190,24,93,0.12)'; g.shadowBlur = 10; g.shadowOffsetY = 3;
+          g.fillStyle = 'rgba(255,252,250,0.93)';
+          roundRect(g, x, chipY, chipW, chipH, 18); g.fill();
+          g.restore();
+          textC(g, st[0], x + chipW / 2, chipY + 29, 'bold 36px Vazirmatn, Tahoma, sans-serif', st[2]);
+          textC(g, st[1], x + chipW / 2, chipY + 60, '19px Vazirmatn, Tahoma, sans-serif', '#a8a29e');
+        });
+      }
       return cv;
     }
 

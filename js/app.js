@@ -2235,7 +2235,7 @@
 
     /* دانلود نسخهٔ نصبی اندروید (APK امضاشده) */
     function openApk() {
-      const url = 'https://github.com/navidsad1391-boop/Child/releases/download/apk-v1.0.1/niniyar-1.0.1.apk';
+      const url = 'https://github.com/navidsad1391-boop/Child/releases/download/apk-v1.0.2/niniyar-1.0.2.apk';
       try {
         const w = global.open(url, '_blank');
         if (!w) location.href = url;

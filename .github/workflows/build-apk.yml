@@ -34,6 +34,7 @@ jobs:
       # ------------------------------------------------------------------
       - name: Prepare signing
         id: sign
+        continue-on-error: true
         env:
           KS_B64: ${{ secrets.MYKET_KEYSTORE_B64 }}
           KS_PASS: ${{ secrets.MYKET_KEYSTORE_PASSWORD }}
@@ -59,6 +60,12 @@ jobs:
           fi
           SIGNING_JSON=$(KEYSTORE_PATH="$KS" KS_PASS="$KS_PASS" KEY_ALIAS="$KEY_ALIAS" KEY_PASS="$KEY_PASS" python3 -c "import json,os;print(json.dumps({'storeFile':os.environ['KEYSTORE_PATH'],'storePassword':os.environ['KS_PASS'],'keyAlias':os.environ['KEY_ALIAS'],'keyPassword':os.environ['KEY_PASS']}))")
           echo "SIGNING_JSON=$SIGNING_JSON" >> $GITHUB_ENV
+
+      - name: Signing failed?
+        if: steps.sign.outcome != 'success'
+        run: |
+          echo "::error::مرحلهٔ امضا شکست خورد — جزئیات در لاگ همین step"
+          exit 1
 
       - name: Build release APK
         run: |

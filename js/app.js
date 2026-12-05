@@ -2236,14 +2236,14 @@
 
     /* دانلود نسخهٔ نصبی اندروید (APK امضاشده) */
     function openApk() {
-      const url = 'https://github.com/navidsad1391-boop/Child/releases/download/apk-v1.0.4/niniyar-1.0.4.apk';
+      const url = 'https://github.com/navidsad1391-boop/Child/releases/download/apk-v1.0.5/niniyar-1.0.5.apk';
       // همان پنجره را باز می‌کنیم؛ WebView اغلب پنجرهٔ جدید را مسدود می‌کند.
       location.assign(url);
     }
 
     // اگر دانلود مستقیم باز نشد، صفحهٔ انتشار مسیر جایگزین است.
     function openApkPage() {
-      location.assign('https://github.com/navidsad1391-boop/Child/releases/tag/apk-v1.0.4');
+      location.assign('https://github.com/navidsad1391-boop/Child/releases/tag/apk-v1.0.5');
     }
 
     /* ---------- کارت اختصاصی خطای دوربین (بعد از تلاش ناموفق) ---------- */

@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">نی‌نی‌یار</string>
+    <string name="loading_message">در حال آماده‌سازی برنامه…</string>
+    <string name="load_error">برنامه باز نشد. اتصال اینترنت را بررسی کنید و دوباره تلاش کنید.</string>
+    <string name="retry">تلاش دوباره</string>
 </resources>

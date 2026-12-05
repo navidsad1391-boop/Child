@@ -155,6 +155,7 @@
     feed: ['تغذیه', 'شیر و وعده‌ها'],
     sync: ['همگام‌سازی', 'والدین'],
     doctor: ['چت هوشمند', 'پاسخ فوری'],
+    album: ['آلبوم ماهانه', 'عکس و لالایی'],
   };
 
   function go(view) {
@@ -183,6 +184,7 @@
     if (view === 'feed') Feed.render();
     if (view === 'sync') Sync.render();
     if (view === 'doctor') Chat.greet();
+    if (view === 'album') Album.render();
   }
 
   /* ---------- modals ---------- */
@@ -3111,6 +3113,647 @@
   /* ==========================================================================
      📸 دفتر رشد — یادداشت و خاطرهٔ نقاط عطف با تاریخ شمسی
      ========================================================================== */
+  /* ---------- Album module: کارت ماهانهٔ آماده ---------- */
+  /* ---------- لالایی‌های فارسی: متن کامل + راهنمای آهنگ ---------- */
+  const Lullaby2 = (function () {
+    /* هر لالایی: نام، آهنگ/ضرب، متن کامل، نکتهٔ اجرا */
+    const SONGS = [
+      {
+        id: 'l1',
+        title: 'لالایی لالا',
+        emoji: '🌙',
+        tempo: 'آرام • ۳/۴ • حدود ۶۰ ضرب در دقیقه',
+        how: 'هر بند را روی یک نفس آرام بخوانید. بین بندها مکث کنید و صدایتان را پایین بیاورید — صدای بمِ آرام بیشتر آرام می‌کند.',
+        text:
+`لالا لالا لالایی
+گلِ باغِ خدایی
+
+لالا لالا گلم باش
+چراغِ محفلم باش
+
+لالا لالا عزیزم
+به روی سینه می‌خوابی
+تو خوابِ ناز می‌بینی
+من از بهرت نمی‌خوابم
+
+لالا لالا لالایی
+تو خواب ناز بمانی`,
+      },
+      {
+        id: 'l2',
+        title: 'گلِ نازنینم',
+        emoji: '🌸',
+        tempo: 'کند • ۴/۴ • یک کلمه در هر ضرب',
+        how: 'کلمات «من» و «تو» را کشیده بگویید. اگر بچه گریه کرد، سرعت را کمتر کنید نه بلندتر.',
+        text:
+`گلِ نازنینم، چراغِ خانه
+تو آمدی و، جهان جوان شد
+
+دو چشمِ نازت، چراغِ شب‌ها
+نگاهِ گرمت، پناهِ جان‌ها
+
+بخواب که فردا، پر از بهاره
+بخواب که دنیا، به انتظاره
+
+گلِ نازنینم، بخواب آرام
+که من نگهبانِ تو هستم`,
+      },
+      {
+        id: 'l3',
+        title: 'ماهِ من',
+        emoji: '⭐',
+        tempo: 'خیلی آرام • زمزمه • بدون ضرب مشخص',
+        how: 'این را با صدای بسیار پایین (نزدیک به پچ‌پچ) بخوانید و هر بند را دوبار تکرار کنید. تکرار، کلید خواب است.',
+        text:
+`ماهِ من، ماهِ من
+توی آسمونِ من
+
+ماهِ من، ماهِ من
+روی دستِ مامان
+
+ستاره‌ها می‌شنووند
+صدای آرومت رو
+
+باد میاد آروم آروم
+می‌بوسه موهای تو
+
+ماهِ من، ماهِ من
+بخواب تا صبح`
+
+      },
+      {
+        id: 'l4',
+        title: 'ننه‌جان',
+        emoji: '🏡',
+        tempo: 'متوسط • ۲/۴ • ضرب تندتر و شادتر',
+        how: 'برای وقتی که بچه بی‌قرار است و گریه‌اش از خستگی نیست. ضرب شادتر و صدای کمی بالاتر، حواسش را جمع می‌کند و بعد آرام می‌شود.',
+        text:
+`ننه‌جان، ننه‌جان
+قربونِ اون دو چشمات
+
+ننه‌جان، ننه‌جان
+قربونِ اون دو لبات
+
+بخند تا من بخندم
+بخواب تا من بخوابم
+
+ننه‌جان، ننه‌جان
+تو بهترینِ دنیامی`,
+      },
+      {
+        id: 'l5',
+        title: 'برای خوابِ عمیق',
+        emoji: '💤',
+        tempo: 'بسیار کند • ۶/۸ • حدود ۵۰ ضرب',
+        how: 'بعد از هر بند، یک «هوم» بلند بکشید (هوممممم). این باعث می‌شود صدای شما شبیه صدای سفید شود و بچه سریع‌تر بخوابد.',
+        text:
+`بخواب ای نازِ من، ای روشنیِ شب
+بخواب ای خنده‌ات بارانِ بی‌سبب
+
+دو دستت زیر سر، دو چشم‌ات بسته‌است
+دلت آرام و من، کنارت خسته‌ام
+
+بخواب ای ماهِ من، تا صبحِ روشن
+که فردا پر شود، از بازی و خندیدن`,
+      },
+      {
+        id: 'l6',
+        title: 'آرامِ آرام',
+        emoji: '🕊️',
+        tempo: 'متوسط • تکرار شونده • بی‌پایان',
+        how: 'این را می‌توانید تا هر وقت که لازم است ادامه بدهید — مصرع‌ها را جابه‌جا کنید یا اسم کودک را وسطش بگذارید.',
+        text:
+`آرامِ آرام، چشم‌ها بسته
+آرامِ آرام، دنیا خسته
+
+آرامِ آرام، شب می‌آید
+ماه از پشتِ، ابر می‌آید
+
+[اسم کودک] جان، بخواب
+[اسم کودک] جان، بخواب
+
+آرامِ آرام، صبح نزدیک
+خوابِ شیرین، خوابِ شیرین`,
+      },
+    ];
+
+    let openId = null;
+
+    function render() {
+      const list = $('lullabyList');
+      if (!list) return;
+      list.innerHTML = SONGS.map(s =>
+        '<button class="lb-item" data-id="' + s.id + '">' +
+          '<span class="lb-em">' + s.emoji + '</span>' +
+          '<span class="lb-info"><b>' + s.title + '</b><small>' + s.tempo + '</small></span>' +
+          '<span class="lb-arrow">‹</span>' +
+        '</button>').join('');
+
+      list.querySelectorAll('.lb-item').forEach(b => {
+        b.onclick = () => open(b.dataset.id);
+      });
+      if (openId) open(openId, true);
+    }
+
+    function open(id, silent) {
+      const s = SONGS.find(x => x.id === id);
+      if (!s) return;
+      openId = id;
+      const sh = $('lullabySheet');
+      if (!sh) return;
+      const name = state.child.name || 'کوچولو';
+      const text = s.text.replace(/\[اسم کودک\]/g, name);
+
+      sh.innerHTML =
+        '<div class="ls-head">' +
+          '<div class="ls-t">' + s.emoji + ' ' + s.title + '</div>' +
+          '<button class="ls-x" title="بستن">✕</button>' +
+        '</div>' +
+        '<div class="ls-how"><b>چطور بخوانیم:</b> ' + s.how + '</div>' +
+        '<div class="ls-text">' + text.split('\n').map(l => l.trim() ? '<p>' + l + '</p>' : '').join('') + '</div>' +
+        '<div class="row gap" style="margin-top:10px">' +
+          '<button class="btn ghost" data-ls="copy">📋 کپی متن</button>' +
+          '<button class="btn ghost" data-ls="big">🔠 متن درشت</button>' +
+          '<button class="btn" data-ls="hum">🎵 پخش زمزمه</button>' +
+        '</div>' +
+        '<div class="hint" id="lsTip" style="margin-top:8px"></div>';
+
+      sh.classList.add('open');
+      sh.querySelector('.ls-x').onclick = () => { sh.classList.remove('open'); openId = null; };
+
+      sh.querySelector('[data-ls="copy"]').onclick = () => {
+        const plain = s.title + '\n\n' + text + '\n\n(راهنما: ' + s.how + ')';
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(plain).then(
+            () => toast('📋 متن کپی شد'),
+            () => fallbackCopy(plain));
+        } else fallbackCopy(plain);
+      };
+      sh.querySelector('[data-ls="big"]').onclick = () => {
+        sh.classList.toggle('ls-big');
+        toast(sh.classList.contains('ls-big') ? '🔠 متن درشت شد' : 'متن عادی شد');
+      };
+      sh.querySelector('[data-ls="hum"]').onclick = () => playHum(s, text);
+
+      if (!silent && typeof sh.scrollIntoView === 'function') {
+        sh.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    }
+
+    function fallbackCopy(txt) {
+      const ta = document.createElement('textarea');
+      ta.value = txt;
+      ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand('copy'); toast('📋 متن کپی شد'); }
+      catch (e) { toast('کپی نشد — دستی انتخاب کنید'); }
+      ta.remove();
+    }
+
+    /* زمزمهٔ واقعی: یک نُت آرام کشیده با Web Audio */
+    let humCtx = null, humNodes = [];
+    function playHum(song, text) {
+      const tip = $('lsTip');
+      const stopAll = () => {
+        humNodes.forEach(n => { try { n.stop ? n.stop() : n.disconnect(); } catch (e) {} });
+        humNodes = [];
+      };
+      stopAll();
+      if (humNodes.length === 0 && tip) tip.textContent = '';
+
+      try {
+        const AC = global.AudioContext || global.webkitAudioContext;
+        if (!AC) return toast('مرورگر صدا را پشتیبانی نمی‌کند');
+        humCtx = humCtx || new AC();
+        if (humCtx.state === 'suspended') humCtx.resume();
+
+        // پیش‌نمایش: ۶ ثانیه زمزمهٔ «هوم» روی نت‌های آرام
+        const now = humCtx.currentTime;
+        const gain = humCtx.createGain();
+        gain.gain.setValueAtTime(0, now);
+        gain.gain.linearRampToValueAtTime(0.12, now + 1.2);
+        gain.gain.linearRampToValueAtTime(0.10, now + 4.5);
+        gain.gain.linearRampToValueAtTime(0, now + 6.5);
+        gain.connect(humCtx.destination);
+
+        const filter = humCtx.createBiquadFilter();
+        filter.type = 'lowpass';
+        filter.frequency.value = 900;
+        filter.connect(gain);
+
+        // آکورد آرام
+        [220, 277.18, 329.63].forEach((f, i) => {
+          const o = humCtx.createOscillator();
+          o.type = 'sine';
+          o.frequency.value = f;
+          // ویبرهٔ آرام
+          const lfo = humCtx.createOscillator();
+          const lg = humCtx.createGain();
+          lfo.frequency.value = 3.2 + i * 0.4;
+          lg.gain.value = 1.4;
+          lfo.connect(lg); lg.connect(o.frequency);
+          o.connect(filter);
+          o.start(now); lfo.start(now);
+          o.stop(now + 6.8); lfo.stop(now + 6.8);
+          humNodes.push(o, lfo);
+        });
+
+        if (tip) tip.textContent = '🎵 زمزمهٔ آرام (۶ ثانیه) — همین نُت را پایین بکشید و با صدای خودتان ادامه بدهید';
+        toast('🎵 زمزمه پخش شد');
+      } catch (e) {
+        toast('پخش صدا نشد');
+      }
+    }
+
+    return { render, open, SONGS };
+  })();
+
+  const Album = (function () {
+    const KEY = 'niniyar_album_v1';
+    let entries = [];      // [{ id, month, note, dataUrl, jy, jm, jd, ts, ageText, wt, ht }]
+    let img = null;        // HTMLImageElement عکس انتخاب‌شده
+    let imgUrl = null;     // dataURL خام عکس (برای ساخت مجدد)
+
+    function load() {
+      try {
+        const raw = localStorage.getItem(KEY);
+        entries = raw ? JSON.parse(raw) : [];
+        if (!Array.isArray(entries)) entries = [];
+      } catch (e) { entries = []; }
+    }
+    /* ذخیره با مدیریت سهمیهٔ حافظه: اگر پر شد، قدیمی‌ترین‌ها حذف می‌شوند
+       تا حداقل کارت تازه ذخیره شود (بهتر از گم‌شدن کارت جدید) */
+    function saveQuotaSafe() {
+      for (let attempt = 0; attempt < 6; attempt++) {
+        try {
+          localStorage.setItem(KEY, JSON.stringify(entries));
+          if (attempt > 0) toast('حافظه پر بود — ' + fa(attempt) + ' کارت قدیمی حذف شد');
+          return true;
+        } catch (e) {
+          if (entries.length <= 1) {
+            toast('حافظهٔ گوشی پر است — چند یادداشت یا آلبوم قدیمی را پاک کنید');
+            return false;
+          }
+          entries.pop();   // قدیمی‌ترین را حذف کن و دوباره امتحان کن
+        }
+      }
+      return false;
+    }
+
+    function save() { return saveQuotaSafe(); }
+
+    /* ---------- انتخاب عکس ---------- */
+    function pick() {
+      const f = $('albumFile');
+      if (!f) return;
+      f.value = '';
+      f.click();
+    }
+
+    function onFile(ev) {
+      const file = ev.target.files && ev.target.files[0];
+      if (!file) return;
+      if (!/^image\//.test(file.type)) return toast('فایل عکس نیست');
+      const r = new FileReader();
+      r.onload = () => {
+        const url = String(r.result);
+        const im = new Image();
+        im.onload = () => {
+          img = im;
+          imgUrl = url;
+          const prev = $('albumPreview');
+          const empty = $('apEmpty');
+          if (prev) { prev.src = url; prev.hidden = false; }
+          if (empty) empty.style.display = 'none';
+          autoMonth();
+          toast('عکس آماده است — «ساختن کارت» را بزنید');
+        };
+        im.onerror = () => toast('این عکس خوانده نشد؛ عکس دیگری امتحان کنید');
+        im.src = url;
+      };
+      r.onerror = () => toast('خواندن فایل نشد');
+      r.readAsDataURL(file);
+    }
+
+    /* ---------- محاسبهٔ ماه خودکار ---------- */
+    function autoMonth() {
+      const inp = $('albumMonth');
+      if (!inp || inp.value) return;
+      if (!state.child.birth) return;
+      const d = Jalali.today();
+      const days = Jalali.daysBetween(state.child.birth, d);
+      if (days >= 0) inp.value = fa(String(Math.round(days / 30.44)));
+    }
+
+    /* اندازه‌های نزدیک به یک ماه مشخص (برای نوشتن قد/وزن روی کارت) */
+    function measureNear(ageM) {
+      const list = state.measures.filter(m => m.weight != null || m.height != null);
+      if (!list.length) return null;
+      let best = null, bestD = 1e9;
+      list.forEach(m => {
+        const a = App.ageMonthsOn(Jalali.toDate(m.date));
+        if (a == null) return;
+        const d = Math.abs(a - ageM);
+        if (d < bestD) { bestD = d; best = m; }
+      });
+      return bestD <= 1.5 ? best : null;
+    }
+
+    /* ---------- ساخت کارت ---------- */
+    function makeCard() {
+      if (!img) return toast('اول یک عکس انتخاب کنید');
+      if (!state.child.birth) return toast('اول تاریخ تولد کودک را در پروفایل وارد کنید');
+
+      const inp = $('albumMonth');
+      let ageM = num(inp ? inp.value : '');
+      if (isNaN(ageM) || ageM < 0) {
+        const days = Jalali.daysBetween(state.child.birth, Jalali.today());
+        ageM = Math.max(0, Math.round(days / 30.44));
+      }
+      ageM = Math.round(ageM);
+      if (inp) inp.value = fa(String(ageM));
+
+      const note = ($('albumNote') ? $('albumNote').value : '').trim().slice(0, 70);
+      const card = buildCanvas(ageM, note);
+      if (!card) return;
+
+      // JPEG با کیفیت بالا: یک‌دهم حجم PNG، برای ارسال در واتساپ هم بهتر است
+      const dataUrl = card.toDataURL('image/jpeg', 0.9);
+      const m = measureNear(ageM);
+      const rec = {
+        id: 'a' + Date.now(),
+        month: ageM,
+        note: note,
+        dataUrl: dataUrl,
+        thumb: makeThumb(img),
+        date: Jalali.today(),
+        ts: Date.now(),
+        wt: m && m.weight != null ? m.weight : null,
+        ht: m && m.height != null ? m.height : null,
+      };
+      /* اگر قبلاً کارتی برای همین ماه ساخته شده، جایگزینش کن
+         (وگرنه هر بار زدن دکمه یک نسخهٔ تکراری از ماه ۹ می‌سازد) */
+      const dupIdx = entries.findIndex(x => x.month === rec.month);
+      if (dupIdx >= 0) entries.splice(dupIdx, 1);
+      entries.unshift(rec);
+      entries = entries.slice(0, 24);
+      saveQuotaSafe();
+      renderOut(rec);
+      renderGrid();
+      toast('🖼️ کارت ماه ' + fa(ageM) + ' آماده شد');
+    }
+
+    /* بندانگشتی کوچک برای شبکهٔ آلبوم (DOM سبک‌تر + حافظهٔ کمتر) */
+    function makeThumb(im) {
+      try {
+        const T = 260;
+        const iw = im.naturalWidth || im.width;
+        const ih = im.naturalHeight || im.height;
+        if (!iw || !ih) return null;
+        const sc = Math.max(T / iw, T / ih);
+        const dw = iw * sc, dh = ih * sc;
+        const c = document.createElement('canvas');
+        c.width = T; c.height = Math.round(T * 1.25);
+        const g = c.getContext('2d');
+        if (!g) return null;
+        g.drawImage(im, (T - dw) / 2, (c.height - dh) / 2, dw, dh);
+        return c.toDataURL('image/jpeg', 0.78);
+      } catch (e) { return null; }
+    }
+
+    /* ---------- رسم مطمئن متن روی canvas ----------
+       تجربهٔ عملی: تکیه بر textAlign='right' برای متن فارسی در همهٔ
+       موتورهای رندر امن نیست (عرض اندازه‌گیری‌شده با عرض رندرشده
+       یکی نمی‌شود و متن از لبه بیرون می‌زند). پس همهٔ متن‌ها
+       «وسط‌چین» روی یک نقطهٔ مشخص رسم می‌شوند که در هر موتوری درست است. */
+    function textC(g, text, cx, y, font, color) {
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      if (font) g.font = font;
+      if (color) g.fillStyle = color;
+      g.fillText(text, cx, y);
+    }
+
+    /* متن وسط‌چین با کوچک‌شدن خودکار تا در عرض مشخص جا شود */
+    function textFit(g, text, cx, y, maxW, size, minSize, fontTpl, color) {
+      let sp = size;
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.font = fontTpl(sp);
+      while (g.measureText(text).width > maxW && sp > minSize) {
+        sp -= 2;
+        g.font = fontTpl(sp);
+      }
+      if (color) g.fillStyle = color;
+      g.fillText(text, cx, y);
+      return sp;
+    }
+
+    /* ساخت بوم کارت: عکس + نوار اطلاعات */
+    function buildCanvas(ageM, note) {
+      const W = 1080, H = 1350;             // نسبت ۴:۵ مثل پست اینستاگرام
+      const cv = document.createElement('canvas');
+      cv.width = W; cv.height = H;
+      const g = cv.getContext('2d');
+      if (!g) return null;
+
+      // پس‌زمینه
+      g.fillStyle = '#ffffff';
+      g.fillRect(0, 0, W, H);
+
+      // عکس: پوشش کامل با حفظ نسبت (cover) در ناحیهٔ بالا
+      const photoH = 980;
+      const iw = img.naturalWidth || img.width;
+      const ih = img.naturalHeight || img.height;
+      const scale = Math.max(W / iw, photoH / ih);
+      const dw = iw * scale, dh = ih * scale;
+      g.save();
+      g.beginPath(); g.rect(0, 0, W, photoH); g.clip();
+      g.drawImage(img, (W - dw) / 2, (photoH - dh) / 2, dw, dh);
+      g.restore();
+
+      // گرادیان پایین عکس برای خوانایی
+      const grd = g.createLinearGradient(0, photoH - 260, 0, photoH);
+      grd.addColorStop(0, 'rgba(0,0,0,0)');
+      grd.addColorStop(1, 'rgba(0,0,0,0.55)');
+      g.fillStyle = grd;
+      g.fillRect(0, photoH - 260, W, 260);
+
+      // برچسب ماه روی عکس — قرصِ سفید با اندازهٔ متناسب
+      g.font = 'bold 50px Vazirmatn, Tahoma, sans-serif';
+      const monthTxt = 'ماه ' + fa(ageM);
+      const mw = g.measureText(monthTxt).width;
+      const pillW = mw + 64, pillH = 92, pillX = 56, pillY = 56;
+      g.fillStyle = 'rgba(255,255,255,0.96)';
+      roundRect(g, pillX, pillY, pillW, pillH, 22); g.fill();
+      textC(g, monthTxt, pillX + pillW / 2, pillY + pillH / 2, null, '#1d4ed8');
+
+      // نام کودک — وسط‌چین روی پایین عکس (هرگز از لبه بیرون نمی‌زند)
+      const name = (state.child.name || 'نی‌نی').slice(0, 20);
+      textFit(g, name, W / 2, photoH - 132, W - 140, 82, 34,
+        (sp) => 'bold ' + sp + 'px Vazirmatn, Tahoma, sans-serif', '#ffffff');
+
+      // جملهٔ ماه
+      if (note) {
+        textFit(g, note, W / 2, photoH - 62, W - 140, 40, 20,
+          (sp) => sp + 'px Vazirmatn, Tahoma, sans-serif', 'rgba(255,255,255,0.94)');
+      }
+
+      // نوار پایین
+      g.fillStyle = '#f8fafc';
+      g.fillRect(0, photoH, W, H - photoH);
+
+      // عنوان
+      textFit(g, 'یادگاری ماه ' + fa(ageM), W / 2, photoH + 88, W - 160, 48, 30,
+        (sp) => 'bold ' + sp + 'px Vazirmatn, Tahoma, sans-serif', '#0f172a');
+
+      /* قد و وزن و دور سر — هر کدام یک ستون جدا و وسط‌چین */
+      const m = measureNear(ageM);
+      const stats = [];
+      if (m && m.weight != null) stats.push([fa(m.weight.toFixed(2)), 'کیلوگرم']);
+      if (m && m.height != null) stats.push([fa(m.height.toFixed(1)), 'سانتی‌متر']);
+      if (m && m.head != null) stats.push([fa(m.head.toFixed(1)), 'دور سر']);
+
+      if (!stats.length) {
+        textC(g, 'یادگاری این ماه', W / 2, photoH + 175,
+          '40px Vazirmatn, Tahoma, sans-serif', '#334155');
+      } else {
+        const colW = W / stats.length;
+        stats.forEach((st, i) => {
+          const cx = W - colW * (i + 0.5);   // چیدمان از راست به چپ
+          textC(g, st[0], cx, photoH + 158, 'bold 58px Vazirmatn, Tahoma, sans-serif', '#0f172a');
+          textC(g, st[1], cx, photoH + 212, '32px Vazirmatn, Tahoma, sans-serif', '#64748b');
+        });
+        g.strokeStyle = '#e2e8f0';
+        g.lineWidth = 2;
+        for (let i = 1; i < stats.length; i++) {
+          const lx = W - colW * i;
+          g.beginPath(); g.moveTo(lx, photoH + 126); g.lineTo(lx, photoH + 226); g.stroke();
+        }
+      }
+
+      // تاریخ شمسی (هر بخش جدا، وسط‌چین)
+      const t = Jalali.today();
+      textC(g, fa(t.jd) + ' / ' + fa(t.jm) + ' / ' + fa(t.jy), W / 2, photoH + 274,
+        '34px Vazirmatn, Tahoma, sans-serif', '#94a3b8');
+
+      // امضا
+      textC(g, '♥ نی‌نی‌یار', W / 2, photoH + 330,
+        '28px Vazirmatn, Tahoma, sans-serif', '#cbd5e1');
+
+      return cv;
+    }
+
+    function roundRect(g, x, y, w, h, r) {
+      g.beginPath();
+      g.moveTo(x + r, y);
+      g.arcTo(x + w, y, x + w, y + h, r);
+      g.arcTo(x + w, y + h, x, y + h, r);
+      g.arcTo(x, y + h, x, y, r);
+      g.arcTo(x, y, x + w, y, r);
+      g.closePath();
+    }
+
+    /* ---------- تحویل عکس آماده ---------- */
+    function renderOut(rec) {
+      const el = $('albumOut');
+      if (!el) return;
+      if (!rec) { el.innerHTML = ''; return; }
+      el.innerHTML =
+        '<div class="ao-card">' +
+          '<img src="' + rec.dataUrl + '" alt="کارت ماه ' + fa(rec.month) + '">' +
+          '<div class="ao-acts">' +
+            '<button class="btn" data-ao="share">📤 ارسال / ذخیره</button>' +
+            '<a class="btn ghost" data-ao="dl" download="niniyar-month-' + rec.month + '.png" href="' + rec.dataUrl + '">⬇️ دانلود</a>' +
+          '</div>' +
+          '<div class="hint" style="text-align:center;margin-top:6px">عکس آماده است — با دکمهٔ بالا مستقیم به واتساپ/تلگرام/اینستاگرام بفرستید.</div>' +
+        '</div>';
+
+      const shareBtn = el.querySelector('[data-ao="share"]');
+      if (shareBtn) shareBtn.onclick = () => shareRecord(rec);
+    }
+
+    /* اشتراک فایل واقعی (Web Share level 2) با fallback دانلود */
+    async function shareRecord(rec) {
+      try {
+        const blob = await (await fetch(rec.dataUrl)).blob();
+        const file = new File([blob], 'niniyar-month-' + rec.month + '.png', { type: 'image/png' });
+        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+          await navigator.share({
+            files: [file],
+            title: 'یادگاری ماه ' + fa(rec.month),
+            text: (state.child.name || 'نی‌نی') + ' — ماه ' + fa(rec.month),
+          });
+          toast('📤 فرستاده شد');
+          return;
+        }
+      } catch (e) {
+        // کاربر لغو کرد یا پشتیبانی نیست
+      }
+      // fallback: دانلود
+      const a = document.createElement('a');
+      a.href = rec.dataUrl;
+      a.download = 'niniyar-month-' + rec.month + '.png';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      toast('عکس ذخیره شد — از گالری بفرستید');
+    }
+
+    /* ---------- شبکهٔ آلبوم ---------- */
+    function renderGrid() {
+      const el = $('albumGrid');
+      if (!el) return;
+      if (!entries.length) {
+        el.innerHTML = '<div class="empty">هنوز کارتی نساخته‌اید.</div>';
+        return;
+      }
+      el.innerHTML = entries.map(r =>
+        '<div class="ag-item" data-id="' + r.id + '">' +
+          '<img src="' + (r.thumb || r.dataUrl) + '" alt="" loading="lazy">' +
+          '<div class="ag-meta"><b>ماه ' + fa(r.month) + '</b>' +
+          (r.note ? '<small>' + r.note.replace(/</g, '&lt;') + '</small>' : '') + '</div>' +
+          '<button class="ag-del" title="حذف">✕</button>' +
+        '</div>').join('');
+
+      el.querySelectorAll('.ag-item').forEach(node => {
+        const id = node.dataset.id;
+        const rec = entries.find(x => x.id === id);
+        node.querySelector('.ag-del').onclick = (ev) => {
+          ev.stopPropagation();
+          entries = entries.filter(x => x.id !== id);
+          save(); renderGrid();
+          toast('حذف شد');
+        };
+        node.querySelector('img').onclick = () => {
+          if (rec) {
+            renderOut(rec);
+            // پر کردن فرم با مقادیر همان کارت تا بشود دوباره ساخت/ویرایش کرد
+            const mi = $('albumMonth'); if (mi) mi.value = fa(String(rec.month));
+            const ni = $('albumNote'); if (ni) ni.value = rec.note || '';
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }
+        };
+      });
+    }
+
+    function render() {
+      load();
+      const pickEl = $('albumPick');
+      if (pickEl && !global.__albumFileBound) {
+        const f = $('albumFile');
+        if (f) { f.addEventListener('change', onFile); global.__albumFileBound = true; }
+        pickEl.addEventListener('click', () => pick());
+      }
+      renderGrid();
+      Lullaby2.render();
+    }
+
+    return { pick, makeCard, render, shareRecord,
+      get entries() { return entries; } };
+  })();
+
   const Diary = (function () {
     const KEY = 'niniyar_diary_v1';
     let entries = [];
@@ -3512,6 +4155,8 @@
   global.Sound = Sound;
   global.Sound.renderList = renderWhiteNoise;
   global.Sleep = Sleep;
+  global.Album = Album;
+  global.Lullaby2 = Lullaby2;
 
   document.addEventListener('DOMContentLoaded', boot);
 })(window);

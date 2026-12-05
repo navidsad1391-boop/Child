@@ -39,6 +39,7 @@
     <button class="tab" data-view="feed" onclick="App.go('feed')">🍼 شیر</button>
     <button class="tab" data-view="sync" onclick="App.go('sync')">👨‍👩‍👧 والدین</button>
     <button class="tab" data-view="doctor" onclick="App.go('doctor')">💬 چت</button>
+    <button class="tab" data-view="album" onclick="App.go('album')">🖼️ آلبوم</button>
   </nav>
 
   <main>
@@ -469,6 +470,54 @@
         <div id="feedGuide" class="feed-guide"></div>
         <p class="hint" style="margin-top:10px">این راهنما عمومی است؛ برنامهٔ شیردهی نوزاد شما را با پزشک یا مشاور شیردهی هماهنگ کنید.</p>
       </div>
+    </section>
+
+    <section id="view-album" class="view">
+
+      <div class="card">
+        <div class="card-title"><span class="em">🖼️</span> عکس ماهانهٔ کودک</div>
+        <div class="card-sub">عکس کودک را انتخاب کنید؛ برنامه خودش یک <b>کارت ماهانهٔ آماده</b> با نام، سن، قد و وزن همان ماه می‌سازد — قابل دانلود و ارسال در واتساپ یا هر جای دیگر.</div>
+
+        <div class="album-pick" id="albumPick">
+          <div class="ap-empty" id="apEmpty">
+            <div class="ap-ic">📷</div>
+            <b>انتخاب عکس از گالری</b>
+            <small>یا دوربین</small>
+          </div>
+          <img id="albumPreview" class="ap-img" alt="" hidden>
+        </div>
+        <input type="file" id="albumFile" accept="image/*" capture="environment" hidden>
+
+        <div class="row gap" style="margin-top:10px">
+          <button class="btn ghost" onclick="Album.pick()">📷 انتخاب عکس</button>
+          <button class="btn" onclick="Album.makeCard()">✨ ساختن کارت</button>
+        </div>
+
+        <div class="field" style="margin-top:12px">
+          <label>ماه این عکس <span class="hint" style="font-weight:400">(خودکار از تاریخ تولد حساب می‌شود)</span></label>
+          <input type="text" class="input num" id="albumMonth" placeholder="مثلاً ۳" inputmode="numeric" autocomplete="off">
+        </div>
+        <div class="field">
+          <label>یک جمله برای این ماه <span class="hint" style="font-weight:400">(اختیاری)</span></label>
+          <input type="text" class="input" id="albumNote" placeholder="اولین بار که غلت زد…" maxlength="70" autocomplete="off">
+        </div>
+
+        <div id="albumOut" class="album-out"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-title"><span class="em">🎵</span> لالایی — برای وقتی که بلد نیستید</div>
+        <div class="card-sub">متن کامل لالایی‌های فارسی با راهنمای آهنگ و ضرب. یکی را انتخاب کنید، با صدای خودتان بخوانید یا صدای آرام برنامه را پخش کنید.</div>
+        <div id="lullabyList" class="lullaby-list"></div>
+        <div id="lullabySheet" class="lullaby-sheet"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-title"><span class="em">🗂️</span> آلبوم‌های ساخته‌شده</div>
+        <div class="card-sub">هر کارت ماهانه که می‌سازید اینجا ذخیره می‌شود تا بعداً دوباره ببینید.</div>
+        <div id="albumGrid" class="album-grid"></div>
+      </div>
+
     </section>
 
     <section id="view-sync" class="view">

@@ -1295,3 +1295,45 @@ body.dark .ap-cap { background: linear-gradient(to top, rgba(15,23,42,.97), rgba
 .ap-cap b { display: block; font-size: 12px; font-weight: 800; color: #be185d; }
 body.dark .ap-cap b { color: #f9a8d4; }
 .ap-cap small { display: block; font-size: 9.5px; color: var(--text-3); margin-top: 1px; }
+
+/* ================= کارت تشخیص دوربین ================= */
+.cam-diag {
+  border-radius: 14px; padding: 12px 13px; margin-bottom: 11px;
+  border: 1.5px solid #dbeafe; background: linear-gradient(160deg, #f0f9ff, #eff6ff);
+}
+.cam-diag.warn { border-color: #fed7aa; background: linear-gradient(160deg, #fff7ed, #fffbeb); }
+.cam-diag.bad { border-color: #fecaca; background: linear-gradient(160deg, #fef2f2, #fff1f2); }
+body.dark .cam-diag { border-color: #1e3a63; background: linear-gradient(160deg, #0c1a2e, #0f2238); }
+body.dark .cam-diag.warn { border-color: #7c2d12; background: linear-gradient(160deg, #241305, #2d1a08); }
+body.dark .cam-diag.bad { border-color: #7f1d1d; background: linear-gradient(160deg, #2a0c0c, #331010); }
+
+.cd-head { display: flex; align-items: flex-start; gap: 9px; }
+.cd-ic { font-size: 19px; flex: none; line-height: 1; margin-top: 1px; }
+.cd-tt { flex: 1; min-width: 0; }
+.cd-tt b { display: block; font-size: 12px; font-weight: 900; color: var(--text); line-height: 1.5; }
+.cd-tt small { display: block; font-size: 10px; color: var(--text-3); line-height: 1.8; margin-top: 2px; }
+
+.cd-steps { margin: 9px 0 8px; padding-inline-start: 17px; }
+.cd-steps li {
+  font-size: 10px; line-height: 1.9; color: var(--text-2);
+  margin-bottom: 2px;
+}
+.cd-steps li::marker { color: var(--primary); font-weight: 800; font-size: 9px; }
+
+.cd-meta {
+  display: flex; flex-wrap: wrap; gap: 5px; padding-top: 8px;
+  border-top: 1px dashed rgba(148,163,184,.35);
+}
+.cd-meta span {
+  font-size: 8px; font-weight: 700; padding: 3px 7px; border-radius: 6px;
+  background: rgba(255,255,255,.75); color: #475569;
+}
+body.dark .cd-meta span { background: rgba(255,255,255,.08); color: #b6c3d6; }
+.cd-copy { margin-top: 8px; width: 100%; }
+
+.aq-hint { font-size: 9.5px; line-height: 1.85; padding: 7px 9px; border-radius: 9px; margin-top: 8px; display: none; }
+.aq-hint:not(:empty) { display: block; }
+.aq-hint.warn { background: #fff7ed; color: #9a3412; border: 1px solid #fed7aa; }
+.aq-hint.bad { background: #fef2f2; color: #991b1b; border: 1px solid #fecaca; }
+body.dark .aq-hint.warn { background: #241305; color: #fdba74; border-color: #7c2d12; }
+body.dark .aq-hint.bad { background: #2a0c0c; color: #fca5a5; border-color: #7f1d1d; }

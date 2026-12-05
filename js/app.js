@@ -178,7 +178,7 @@
     if (view === 'home') renderHome();
     if (view === 'growth') { Growth.initDates(); Growth.redraw(); Growth.renderList(); Growth.renderZ(); Growth.renderVelocity(); Growth.renderStatus(); }
     if (view === 'vaccine') Vaccines.render();
-    if (view === 'jaundice') { Jaundice.renderZone(); Jaundice.setTab(currentJTab || 'camera', true); }
+    if (view === 'jaundice') { Jaundice.renderZone(); Jaundice.setTab(currentJTab || 'camera', true); Jaundice.renderCamDiag(); }
     if (view === 'cry') { Cry.setTab(currentCTab || 'mic'); Cry.renderHistory(); }
     if (view === 'sleep') { Sleep.render(); Lullaby.render(); renderWhiteNoise(); renderSleepChart(); }
     if (view === 'feed') Feed.render();
@@ -1966,17 +1966,196 @@
     let facingMode = 'environment';
     let starting = false;
 
+    /* ---------- تشخیص محیط و علت واقعی خطای دوربین ----------
+       باگ قبلی: NotAllowedError قبل از چک HTTPS بررسی می‌شد، پس روی HTTP
+       پیام «اجازه بده» می‌داد درحالی‌که اجازه هرگز پرسیده نمی‌شد. */
+    function envInfo() {
+      const ua = (navigator.userAgent || '');
+      const isSecure = (location.protocol === 'https:') ||
+        (location.hostname === 'localhost') ||
+        (location.hostname === '127.0.0.1');
+      const isIOS = /iPad|iPhone|iPod/.test(ua) || (/Macintosh/.test(ua) && 'ontouchend' in document);
+      const isAndroid = /Android/.test(ua);
+
+      /* مرورگر داخلی اپ‌ها: این‌ها اجازهٔ دوربین نمی‌دهند یا ناقص می‌دهند.
+         علامت‌ها: WebView اندروید (; wv)، مایکت، اینستاگرام، تلگرام، فیسبوک، لینکدین، لاین */
+      const inApp = /; wv\)|MyketApp|Instagram|FBAN|FBAV|FB_IAB|Line\/|Twitter|LinkedIn|Telegram|Snapchat|Pinterest|MicroMessenger/i.test(ua)
+        || (/Android/.test(ua) && /Version\/4\.0/.test(ua))   // WebView قدیمی
+        || (/Android/.test(ua) && !/Chrome\/\d|Firefox\/\d|SamsungBrowser|Edge\//.test(ua));
+
+      /* iOS: همهٔ مرورگرها WebKit هستند ولی Safari/Chrome/Firefox اجازه می‌دهند؛
+         مرورگر داخلی اپ‌ها معمولاً نمی‌دهند. */
+      const iosInApp = isIOS && !/Safari\//.test(ua) && !/CriOS|FxiOS|EdgiOS/.test(ua);
+
+      const hasApi = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+      return { isSecure, isIOS, isAndroid, inApp, iosInApp, hasApi, ua };
+    }
+
+    /* آیا اجازه قبلاً رد شده؟ Permissions API */
+    async function cameraPermissionState() {
+      try {
+        if (!navigator.permissions || !navigator.permissions.query) return 'unknown';
+        const st = await navigator.permissions.query({ name: 'camera' });
+        return st.state;   // 'granted' | 'denied' | 'prompt'
+      } catch (e) { return 'unknown'; }
+    }
+
     function camError(e) {
-      const n = e && e.name;
-      if (n === 'NotAllowedError' || n === 'SecurityError')
-        return 'اجازهٔ دوربین داده نشد. در منوی مرورگر (سه‌نقطه) → Settings → Site settings → Camera اجازه بدهید و صفحه را دوباره باز کنید.';
-      if (n === 'NotFoundError' || n === 'OverconstrainedError')
-        return 'دوربینی روی این دستگاه پیدا نشد.';
-      if (n === 'NotReadableError')
-        return 'دوربین در اختیار برنامهٔ دیگری است. برنامه‌های دیگر را ببندید.';
-      if (location.protocol !== 'https:' && location.hostname !== 'localhost')
-        return 'دوربین فقط روی HTTPS کار می‌کند. این صفحه را با آدرس https باز کنید.';
-      return 'دوربین باز نشد' + (e && e.message ? ': ' + e.message : '');
+      const n = (e && e.name) || '';
+      const env = envInfo();
+
+      /* ۱) علت ریشه‌ای: صفحه امن نیست. اجازه هرگز پرسیده نمی‌شود. */
+      if (!env.isSecure) {
+        return 'این صفحه روی HTTPS نیست، برای همین مرورگر اصلاً اجازهٔ دوربین نمی‌دهد. آدرس باید با https:// شروع شود.';
+      }
+
+      /* ۲) مرورگر داخلی اپ (مایکت، اینستاگرام، تلگرام…): اجازهٔ دوربین ندارد */
+      if (env.inApp || env.iosInApp) {
+        return 'این صفحه داخل مرورگر داخلی یک برنامه باز شده و آن مرورگر اجازهٔ دوربین نمی‌دهد. منوی ⋮ یا «…» را بزنید و «باز کردن در Chrome» یا «Open in browser» را انتخاب کنید.';
+      }
+
+      /* ۳) API موجود نیست */
+      if (!env.hasApi) {
+        return 'این مرورگر دوربین را پشتیبانی نمی‌کند. Chrome یا Safari را باز کنید.';
+      }
+
+      /* ۴) اجازه رد شده */
+      if (n === 'NotAllowedError' || n === 'PermissionDeniedError' || n === 'SecurityError') {
+        if (env.isIOS) {
+          return 'اجازهٔ دوربین رد شده. در Settings گوشی → Safari (یا Chrome) → Camera، اجازه را روشن کنید و صفحه را از نو باز کنید.';
+        }
+        return 'اجازهٔ دوربین رد شده. روی قفل 🔒 کنار آدرس بزنید → Permissions → Camera → Allow، بعد صفحه را رفرش کنید.';
+      }
+
+      /* ۵) دوربین در اختیار برنامهٔ دیگر */
+      if (n === 'NotReadableError' || n === 'TrackStartError' || n === 'AbortError') {
+        return 'دوربین در اختیار برنامهٔ دیگری است. دوربین برنامه‌های دیگر (دوربین، واتساپ، اینستاگرام) را ببندید و دوباره بزنید.';
+      }
+
+      /* ۶) دوربین پیدا نشد / محدودیت */
+      if (n === 'NotFoundError' || n === 'DevicesNotFoundError') {
+        return 'این دستگاه دوربینی ندارد یا مرورگر آن را نمی‌بیند.';
+      }
+      if (n === 'OverconstrainedError' || n === 'ConstraintNotSatisfiedError') {
+        return 'دوربین با تنظیمات درخواستی سازگار نیست. صفحه را رفرش کنید و دوباره امتحان کنید.';
+      }
+      return 'دوربین باز نشد' + (e && e.message ? ' — ' + e.message : '') + ' (کد: ' + (n || 'نامشخص') + ')';
+    }
+
+    /* ---------- کارت اختصاصی خطای دوربین (بعد از تلاش ناموفق) ---------- */
+    function showCamFailCard(e) {
+      const el = $('camDiag');
+      if (!el) return;
+      const n = (e && e.name) || '';
+      const env = envInfo();
+      let title = 'دوربین باز نشد', steps = [], tone = 'bad';
+
+      if (n === 'NotAllowedError') {
+        title = 'اجازهٔ دوربین رد شد';
+        if (env.isIOS) {
+          steps = ['تنظیمات گوشی (Settings) → Safari → Camera',
+                   'گزینهٔ «Ask» یا «Allow» را انتخاب کنید',
+                   'این تب را کامل ببندید و صفحه را از نو باز کنید'];
+        } else {
+          steps = ['روی 🔒 یا ℹ️ کنار آدرس URL بزنید',
+                   'Permissions → Camera → Allow',
+                   'صفحه را رفرش کنید'];
+        }
+      } else if (n === 'NotReadableError') {
+        title = 'دوربین مشغول است';
+        steps = ['برنامهٔ دوربین، واتساپ و اینستاگرام را کامل ببندید',
+                 'اگر دوربینی به برنامهٔ دیگر وصل است، قطعش کنید',
+                 'دوباره «روشن کردن دوربین» را بزنید'];
+      } else if (n === 'NotFoundError') {
+        title = 'دوربینی پیدا نشد';
+        steps = ['مطمئن شوید دستگاه دوربین دارد',
+                 'مرورگر را ببندید و از نو باز کنید',
+                 'اگر دوربین در برنامهٔ دیگری قفل است، آن را ببندید'];
+      }
+
+      el.className = 'cam-diag ' + tone;
+      el.innerHTML =
+        '<div class="cd-head"><span class="cd-ic">🚫</span>' +
+          '<div class="cd-tt"><b>' + title + '</b><small>' + camError(e) + '</small></div></div>' +
+        '<ol class="cd-steps">' + steps.map(function (x) { return '<li>' + x + '</li>'; }).join('') + '</ol>' +
+        '<button class="btn tiny ghost cd-copy" onclick="Jaundice.renderCamDiag()">🔄 بررسی دوباره</button>';
+    }
+
+    /* ---------- کارت تشخیص خودکار برای صفحهٔ دوربین ---------- */
+    async function renderCamDiag() {
+      const el = $('camDiag');
+      if (!el) return;
+      const env = envInfo();
+      const perm = await cameraPermissionState();
+
+      let tone = 'ok', title = 'همه‌چیز آماده است', body = '', steps = [];
+
+      if (!env.isSecure) {
+        tone = 'bad';
+        title = 'صفحه امن نیست (HTTPS لازم است)';
+        body = 'مرورگرها روی HTTP اجازهٔ دوربین نمی‌دهند — بدون استثنا.';
+        steps = ['آدرس را با https:// باز کنید',
+                 'آدرس درست: https://navidsad1391-boop.github.io/Child/',
+                 'اگر از لینکی داخل برنامه آمده‌اید، همان لینک را در Chrome بچسبانید'];
+      } else if (env.inApp || env.iosInApp) {
+        tone = 'warn';
+        title = 'داخل مرورگر یک برنامه باز شده‌اید';
+        body = 'مرورگر داخلی مایکت/اینستاگرام/تلگرام اجازهٔ دوربین نمی‌دهد. باید در Chrome یا Safari باز شود.';
+        steps = env.isAndroid
+          ? ['منوی ⋮ بالا-راست را بزنید',
+             '«Open in browser» یا «باز کردن در مرورگر» را انتخاب کنید',
+             'اگر نبود، آدرس را کپی و در Chrome بچسبانید']
+          : ['دکمهٔ «…» یا ⋯ را بزنید',
+             '«Open in Safari» را انتخاب کنید',
+             'اگر نبود، آدرس را کپی و در Safari بچسبانید'];
+      } else if (perm === 'denied') {
+        tone = 'bad';
+        title = 'اجازهٔ دوربین قبلاً رد شده';
+        body = 'مرورگر دیگر نمی‌پرسد چون یک بار «بلاک» زده شده. باید دستی باز شود.';
+        steps = env.isIOS
+          ? ['تنظیمات گوشی (Settings) را باز کنید',
+             'Safari (یا Chrome) → Camera',
+             '«Ask» یا «Allow» را انتخاب کنید',
+             'این صفحه را کامل ببندید (سوایپ از بالا) و از نو باز کنید']
+          : ['روی آیکون قفل 🔒 یا ℹ️ کنار آدرس بزنید',
+             'Permissions → Camera → Allow',
+             'صفحه را رفرش کنید (Ctrl+R)'];
+      } else if (!env.hasApi) {
+        tone = 'bad';
+        title = 'مرورگر دوربین را پشتیبانی نمی‌کند';
+        body = 'این مرورگر قدیمی است یا API دوربین را حذف کرده.';
+        steps = ['Chrome نسخهٔ ۹۰+ یا Safari را نصب کنید',
+                 'آدرس را در آن مرورگر باز کنید'];
+      } else {
+        tone = 'ok';
+        title = 'آماده است — دکمهٔ «روشن کردن دوربین» را بزنید';
+        body = 'وقتی مرورگر اجازه خواست، «Allow» را بزنید.';
+        steps = ['گوشی را روی پوست نوزاد بگیرید (نه روی پارچه)',
+                 '۲ ثانیه ثابت نگه دارید تا عدد پایدار شود',
+                 'نور اتاق معمولی باشد، نه آفتاب مستقیم'];
+      }
+
+      el.className = 'cam-diag ' + tone;
+      el.innerHTML =
+        '<div class="cd-head"><span class="cd-ic">' + (tone === 'ok' ? '✅' : tone === 'warn' ? '⚠️' : '🚫') + '</span>' +
+          '<div class="cd-tt"><b>' + title + '</b><small>' + body + '</small></div></div>' +
+        '<ol class="cd-steps">' + steps.map(function (x) { return '<li>' + x + '</li>'; }).join('') + '</ol>' +
+        '<div class="cd-meta">' +
+          '<span>' + (env.isSecure ? '🔒 HTTPS' : '🔓 HTTP') + '</span>' +
+          '<span>' + (perm === 'granted' ? '✅ اجازه داده شده' : perm === 'denied' ? '🚫 اجازه رد شده' : perm === 'prompt' ? '❔ اجازه پرسیده نشده' : '— نامشخص') + '</span>' +
+          '<span>' + (env.isIOS ? 'iOS' : env.isAndroid ? 'Android' : 'دسکتاپ') + '</span>' +
+          '<span>' + (env.inApp || env.iosInApp ? 'مرورگر داخلی اپ' : 'مرورگر مستقل') + '</span>' +
+        '</div>' +
+        '<button class="btn tiny ghost cd-copy" id="camDiagCopy">📋 کپی راهنما</button>';
+
+      const cp = $('camDiagCopy');
+      if (cp) cp.onclick = function () {
+        const txt = title + '\n' + body + '\n' + steps.map(function (x, i) { return (i + 1) + '. ' + x; }).join('\n');
+        try {
+          if (navigator.clipboard) navigator.clipboard.writeText(txt);
+          toast('📋 کپی شد');
+        } catch (e) { toast('کپی نشد'); }
+      };
     }
 
     async function toggleCamera() {
@@ -2012,6 +2191,13 @@
         badge.textContent = 'دوربین خاموش';
         badge.style.background = 'rgba(220,38,38,.85)';
         toast(camError(e));
+        /* کارت راهنما را با علت واقعی همین خطا به‌روز کن */
+        try { renderCamDiag(); } catch (err) {}
+        // اگر رد اجازه بود، راهنمای اختصاصی همان خطا را هم نشان بده
+        const n = e && e.name;
+        if (n === 'NotAllowedError' || n === 'NotReadableError' || n === 'NotFoundError') {
+          showCamFailCard(e);
+        }
       } finally {
         starting = false;
       }
@@ -2286,7 +2472,11 @@
         '<p class="small muted" style="margin-top:8px">منبع: AAP 2022 (Kemper et al.) — نوزادان ≥۳۵ هفته. این ارزیابی آموزشی است.</p>';
     }
 
-    return { evaluate, fillNow, renderZone, setTab, toggleCamera, flipCamera, scanOnce, calibrate, evaluateFromCamera, stopCamera };
+    return {
+      evaluate, fillNow, renderZone, setTab, toggleCamera, flipCamera,
+      scanOnce, calibrate, evaluateFromCamera, stopCamera,
+      renderCamDiag, camError, envInfo, cameraPermissionState, showCamFailCard,
+    };
   })();
 
   /* ---------- Cry analyzer (mic + manual + checklist) ---------- */
@@ -4121,9 +4311,17 @@
     }
 
     function pickCamera() {
+      /* همان تشخیص محیطی که در بخش زردی هست — اگر دوربین در این
+         محیط کار نمی‌کند، قبل از کلیک بی‌فایده هشدار بده. */
+      const env = (global.Jaundice && Jaundice.envInfo) ? Jaundice.envInfo() : null;
+      if (env && !env.isSecure) {
+        return toast('برای دوربین، آدرس باید با https:// باز شود');
+      }
+      if (env && (env.inApp || env.iosInApp)) {
+        return toast('مرورگر داخلی برنامه اجازهٔ دوربین نمی‌دهد — صفحه را در Chrome باز کنید');
+      }
       const f = $('albumCam');
       if (!f) {
-        // اگر ورودی دوربین نبود، با همان گالری و capture کار کن
         const g = $('albumFile');
         if (g && g.setAttribute) { g.setAttribute('capture', 'environment'); g.value = ''; g.click(); }
         return;
@@ -4662,6 +4860,25 @@
       }
       renderGrid();
       Lullaby2.render();
+      renderCamHint();
+    }
+
+    /* راهنمای محیط برای دکمهٔ دوربین آلبوم */
+    function renderCamHint() {
+      const el = $('albumCamHint');
+      if (!el) return;
+      const env = (global.Jaundice && Jaundice.envInfo) ? Jaundice.envInfo() : null;
+      if (!env) { el.innerHTML = ''; return; }
+      if (!env.isSecure) {
+        el.className = 'aq-hint bad';
+        el.innerHTML = '🔓 این صفحه HTTPS نیست — دوربین کار نمی‌کند. آدرس باید با <b>https://</b> شروع شود.';
+      } else if (env.inApp || env.iosInApp) {
+        el.className = 'aq-hint warn';
+        el.innerHTML = '⚠️ مرورگر داخلی برنامه اجازهٔ دوربین نمی‌دهد. با Chrome باز کنید، یا از <b>گالری</b> عکس بگذارید.';
+      } else {
+        el.className = 'aq-hint';
+        el.innerHTML = '';
+      }
     }
 
     return { pick: pickGallery, pickGallery, pickCamera, makeCard, render, shareRecord,

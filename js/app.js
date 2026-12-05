@@ -2170,6 +2170,7 @@
       /* ۴) اجازه رد شده — مسیر دقیق تنظیمات بر اساس همان مرورگر */
       if (n === 'NotAllowedError' || n === 'PermissionDeniedError' || n === 'SecurityError') {
         const b = browserName(env);
+        if (env.isNative) return 'اجازهٔ دوربین رد شده؛ در تنظیمات گوشی، مجوز دوربین نی‌نی‌یار را فعال کنید.';
         if (env.isIOS) {
           return 'اجازهٔ دوربین رد شده. Settings (تنظیمات) → ' + b + ' → Camera را روی Allow بگذارید، بعد صفحه را از نو باز کنید.';
         }
@@ -2261,7 +2262,9 @@
 
       if (n === 'NotAllowedError' || n === 'PermissionDeniedError') {
         title = 'اجازهٔ دوربین را باید بدهید';
-        if (env.isIOS) {
+        if (env.isNative) {
+          steps = ['تنظیمات گوشی ← برنامه‌ها ← نی‌نی‌یار ← مجوزها ← دوربین', 'برنامه را دوباره باز کنید'];
+        } else if (env.isIOS) {
           steps = ['تنظیمات گوشی (Settings) را باز کنید',
                    browserName(env) + ' → Camera → «Allow» یا «Ask»',
                    'این تب را کامل ببندید (از پایین بیاورید و بیرون بکشید)',
@@ -3515,7 +3518,9 @@
         const camBadge = perm === 'granted' ? 'داده شده' : perm === 'denied' ? 'رد شده' : 'هنوز پرسیده نشده';
         let camSteps = [];
         if (perm === 'denied') {
-          camSteps = env.isIOS
+          camSteps = env.isNative
+            ? ['تنظیمات گوشی ← برنامه‌ها ← نی‌نی‌یار ← مجوزها ← دوربین']
+            : env.isIOS
             ? ['تنظیمات گوشی (Settings) → ' + bName + ' → Camera → Allow',
                'اپ را کامل ببندید و دوباره باز کنید']
             : ['در ' + bName + ' روی 🔒 کنار آدرس بزنید → Permissions → Camera → Allow',

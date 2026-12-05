@@ -138,3 +138,27 @@ WHO و AAP توصیه می‌کنند. برنامهٔ واکسیناسیون ه�
 | دوربین (iOS) | Settings → Safari/Chrome → Camera → Allow |
 | میکروفون | همان پنجرهٔ اجازه → Allow (یا 🔒 → Microphone) |
 | نصب | Chrome → ⋮ → Add to Home screen / Install app |
+
+## 📱 نسخهٔ نصبی اندروید (APK برای مایکت)
+
+مایکت صفحه را در مرورگر داخلی خودش باز می‌کند و آن مرورگر دوربین/میکروفون را قفل می‌کند.
+راه درست، **اپلیکیشن واقعی** است — پوشهٔ `android/` یک WebView کامل است که:
+
+- درخواست دوربین/میکروفون صفحه را به پنجرهٔ اجازهٔ واقعی اندروید وصل می‌کند (`onPermissionRequest`)
+- دکمهٔ برگشت گوشی صفحه‌های داخلی را می‌بندد، نه اپ را
+- HTTPS اجباری، localStorage فعال برای داده‌های کودک، و آفلاین با Service Worker
+
+### ساخت خروجی امضاشده
+1. یک keystore بسازید و در Secretهای مخزن ذخیره کنید (مایکت امضای ثابت می‌خواهد):
+   - `MYKET_KEYSTORE_B64` = خروجی `base64 -w0 release.jks`
+   - `MYKET_KEYSTORE_PASSWORD`، `MYKET_KEY_ALIAS`، `MYKET_KEY_PASSWORD`
+2. تب **Actions → Build Myket APK → Run workflow**
+3. APK از **Artifacts** دانلود و در پنل مایکت آپلود می‌شود.
+
+| فیلد | مقدار |
+|---|---|
+| package | `ir.niniyar.app` |
+| minSdk / target | 21 / 34 |
+| آیکون | `res/drawable/ic_launcher.png` |
+
+در خود وب‌اپ هم دکمهٔ «💾 گرفتن نسخهٔ نصبی (APK)» به صفحهٔ Releases لینک شده است.

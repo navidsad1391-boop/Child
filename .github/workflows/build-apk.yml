@@ -1,0 +1,75 @@
+name: Build Myket APK
+
+# ساخت APK امضاشده برای آپلود در مایکت
+# اجرا: Actions → Build Myket APK → Run workflow  |  خروجی: Artifacts → niniyar-apk
+on:
+  workflow_dispatch:
+    inputs:
+      version_name:
+        description: 'نسخه (مثلاً 1.0.1)'
+        required: false
+        default: '1.0.0'
+      version_code:
+        description: 'کد نسخه (عدد صحیح، هر بار بیشتر شود)'
+        required: false
+        default: '1'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Check signing secret
+        env:
+          KS: ${{ secrets.MYKET_KEYSTORE_B64 }}
+        run: |
+          if [ -z "$KS" ]; then
+            echo "::error::secret MYKET_KEYSTORE_B64 is not set. Myket requires a stable signature."
+            exit 1
+          fi
+
+      - name: Decode keystore and write signing config
+        env:
+          KS: ${{ secrets.MYKET_KEYSTORE_B64 }}
+          KS_PASS: ${{ secrets.MYKET_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.MYKET_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.MYKET_KEY_PASSWORD }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/ks"
+          printf '%s' "$KS" | base64 -d > "$RUNNER_TEMP/ks/release.jks"
+          SIGNING_JSON=$(python3 -c "
+          import json, os
+          print(json.dumps({
+              'storeFile': os.environ['RUNNER_TEMP_KS'] + '/release.jks',
+              'storePassword': os.environ['KS_PASS'],
+              'keyAlias': os.environ['KEY_ALIAS'],
+              'keyPassword': os.environ['KEY_PASS'],
+          }))
+          ")
+          echo "SIGNING_JSON=$SIGNING_JSON" >> $GITHUB_ENV
+        env:
+          RUNNER_TEMP_KS: ${{ runner.temp }}/ks
+
+      - name: Build release APK
+        run: |
+          cd android
+          gradle wrapper --gradle-version 8.7
+          ./gradlew --no-daemon assembleRelease -PversionName="${{ inputs.version_name }}" -PversionCode="${{ inputs.version_code }}"
+
+      - name: Collect APK
+        run: |
+          APK=$(find android -name "*.apk" -type f | head -1)
+          echo "found: $APK"
+          cp "$APK" "niniyar-${{ inputs.version_name }}.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: niniyar-apk
+          path: niniyar-*.apk
+          if-no-files-found: error

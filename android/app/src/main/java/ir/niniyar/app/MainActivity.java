@@ -2,6 +2,12 @@ package ir.niniyar.app;
 
 import android.Manifest;
 import android.content.Intent;
+import android.content.ClipData;
+import android.provider.MediaStore;
+import android.webkit.ValueCallback;
+import java.io.File;
+import java.io.IOException;
+import androidx.core.content.FileProvider;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
@@ -44,6 +50,11 @@ public class MainActivity extends AppCompatActivity {
 
     /** کد درخواست مجوز اندروید */
     private static final int REQ_CAM_MIC = 101;
+    private static final int REQ_FILE = 102;
+    private static final int REQ_PHOTO_CAMERA = 103;
+    private ValueCallback<Uri[]> fileCallback;
+    private Uri photoUri;
+    private File photoFile;
 
     private WebView web;
     private ProgressBar bar;
@@ -78,7 +89,8 @@ public class MainActivity extends AppCompatActivity {
         s.setDatabaseEnabled(true);
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setAllowFileAccess(false);
-        s.setAllowContentAccess(false);
+        // content:// URIs returned by Android’s document picker and FileProvider.
+        s.setAllowContentAccess(true);
         s.setLoadWithOverviewMode(true);
         s.setUseWideViewPort(true);
         s.setSupportZoom(false);
@@ -134,6 +146,36 @@ public class MainActivity extends AppCompatActivity {
                 bar.setProgress(p);
             }
 
+            @Override
+            public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback,
+                                             FileChooserParams params) {
+                if (fileCallback != null) fileCallback.onReceiveValue(null);
+                fileCallback = callback;
+                boolean image = false;
+                for (String type : params.getAcceptTypes()) {
+                    if (type != null && type.startsWith("image/")) image = true;
+                }
+                if (params.isCaptureEnabled() && image) {
+                    if (ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.CAMERA)
+                            != PackageManager.PERMISSION_GRANTED) {
+                        ActivityCompat.requestPermissions(MainActivity.this,
+                                new String[]{Manifest.permission.CAMERA}, REQ_PHOTO_CAMERA);
+                    } else {
+                        launchPhotoCamera();
+                    }
+                } else {
+                    try {
+                        Intent chooser = params.createIntent();
+                        chooser.addCategory(Intent.CATEGORY_OPENABLE);
+                        startActivityForResult(chooser, REQ_FILE);
+                    } catch (Exception e) {
+                        finishFileSelection(null);
+                        Toast.makeText(MainActivity.this, "انتخاب فایل در این گوشی باز نشد", Toast.LENGTH_LONG).show();
+                    }
+                }
+                return true;
+            }
+
             /* ---------------- قلب ماجرا ----------------
                صفحه از ما دوربین/میکروفون می‌خواهد؛ ما اول اجازهٔ اندروید
                را می‌گیریم، بعد به صفحه «grant» می‌دهیم. */
@@ -176,10 +218,61 @@ public class MainActivity extends AppCompatActivity {
         });
     }
 
+    private void launchPhotoCamera() {
+        try {
+            File dir = new File(getCacheDir(), "album-camera");
+            if (!dir.exists() && !dir.mkdirs()) throw new IOException("Cannot create camera cache");
+            File[] old = dir.listFiles();
+            if (old != null) for (File f : old) f.delete();
+            photoFile = File.createTempFile("photo-", ".jpg", dir);
+            photoUri = FileProvider.getUriForFile(this, getPackageName() + ".fileprovider", photoFile);
+            Intent intent = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
+            intent.putExtra(MediaStore.EXTRA_OUTPUT, photoUri);
+            intent.setClipData(ClipData.newRawUri("photo", photoUri));
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+            startActivityForResult(intent, REQ_FILE);
+        } catch (Exception e) {
+            finishFileSelection(null);
+            Toast.makeText(this, "دوربین باز نشد؛ گالری را امتحان کنید", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void finishFileSelection(Uri[] result) {
+        ValueCallback<Uri[]> callback = fileCallback;
+        fileCallback = null;
+        if (callback != null) callback.onReceiveValue(result);
+        photoUri = null;
+        photoFile = null;
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQ_FILE || fileCallback == null) return;
+        Uri[] result = null;
+        if (resultCode == RESULT_OK) {
+            if (photoUri != null && photoFile != null && photoFile.length() > 0) {
+                result = new Uri[]{photoUri};
+            } else if (photoUri == null) {
+                result = WebChromeClient.FileChooserParams.parseResult(resultCode, data);
+            }
+        }
+        finishFileSelection(result);
+    }
+
     /* نتیجهٔ پنجرهٔ اجازهٔ اندروید */
     @Override
     public void onRequestPermissionsResult(int code, @NonNull String[] perms, @NonNull int[] results) {
         super.onRequestPermissionsResult(code, perms, results);
+        if (code == REQ_PHOTO_CAMERA) {
+            if (fileCallback == null) return;
+            if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) launchPhotoCamera();
+            else {
+                finishFileSelection(null);
+                Toast.makeText(this, "اجازهٔ دوربین داده نشد؛ می‌توانید عکس را از گالری انتخاب کنید", Toast.LENGTH_LONG).show();
+            }
+            return;
+        }
         if (code != REQ_CAM_MIC || pendingRequest == null) return;
 
         boolean allOk = true;
@@ -235,6 +328,7 @@ public class MainActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
+        if (fileCallback != null) finishFileSelection(null);
         if (web != null) {
             web.destroy();
             web = null;

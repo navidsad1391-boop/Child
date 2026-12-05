@@ -2041,8 +2041,41 @@
       if (sw) sw.classList.remove('on');
     }
 
+    /* ---------- هموارسازی زمانی اندازه‌گیری زردی ----------
+       باگ واقعی: هر فریم مستقل تحلیل می‌شد و عدد از ۴۴ به ۶۶ می‌پرید
+       (به‌خاطر نویز دوربین، تغییر نور، و حرکت نوزاد).
+       حالا میانگین وزنی روی ۱.۵ ثانیه + حذف جهش‌های غیرواقعی. */
+    let scoreHist = [];       // آخرین چند امتیاز
+    let lastLive = null;      // آخرین مقدار پایدار
+
+    function smoothScore(raw) {
+      scoreHist.push(raw);
+      if (scoreHist.length > 6) scoreHist.shift();   // ~۳.۶ ثانیه
+      // میانگین وزنی: فریم‌های تازه‌تر وزن بیشتر
+      let sw = 0, sv = 0;
+      scoreHist.forEach(function (v, i) {
+        const w = i + 1;
+        sw += w; sv += v * w;
+      });
+      let avg = sv / sw;
+      // حذف جهش: تغییر بیش از ۱۲ واحد در یک فریم پذیرفته نمی‌شود
+      if (lastLive != null) {
+        const lim = 12;
+        if (Math.abs(avg - lastLive) > lim) {
+          avg = lastLive + Math.sign(avg - lastLive) * lim;
+        }
+      }
+      // باید حداقل ۴ فریم جمع شده باشد تا عدد «پایدار» اعلام شود
+      const stable = scoreHist.length >= 4;
+      lastLive = avg;
+      return { value: avg, stable: stable, samples: scoreHist.length };
+    }
+
+    function resetSmooth() { scoreHist = []; lastLive = null; }
+
     function liveLoop() {
       if (liveTimer) clearInterval(liveTimer);
+      resetSmooth();
       liveTimer = setInterval(() => {
         if (!camOn) return;
         if (!Camera.isLive()) {
@@ -2050,16 +2083,32 @@
           if (b) { b.textContent = 'دوربین قطع شد'; b.style.background = 'rgba(220,38,38,.85)'; }
           return;
         }
-        const img = Camera.grab(160, 120);
+        const img = Camera.grab(200, 150);
         if (!img) return;
         const a = Camera.analyze(img, { whiteRef });
+        if (!a.ok) return;
+        const sm = smoothScore(a.score);
         const sw = $('camSwatch');
-        if (a.ok && sw) {
-          // پیش‌نمایش رنگ میانگین
+        if (sw) {
           sw.style.background = 'rgb(' + a.rgb.r + ',' + a.rgb.g + ',' + a.rgb.b + ')';
           sw.classList.add('on');
         }
-      }, 600);
+        // عدد زنده روی تصویر
+        const live = $('camLiveVal');
+        if (live) {
+          live.textContent = fa(Math.round(sm.value));
+          live.className = 'cam-live-val' + (sm.stable ? ' stable' : '');
+        }
+        const liveBar = $('camLiveBar');
+        if (liveBar) liveBar.style.width = Math.max(0, Math.min(100, sm.value)) + '%';
+        const liveTag = $('camLiveTag');
+        if (liveTag) {
+          liveTag.textContent = sm.stable
+            ? 'پایدار'
+            : 'در حال سنجش… (' + fa(sm.samples) + ' از ۴)';
+          liveTag.className = 'cam-live-tag' + (sm.stable ? ' ok' : '');
+        }
+      }, 400);
     }
 
     function scanOnce() {
@@ -2067,6 +2116,12 @@
       const img = Camera.grab(320, 240);
       if (!img) return toast('تصویر گرفته نشد؛ دوباره تلاش کنید');
       const a = Camera.analyze(img, { whiteRef });
+      /* عدد نهایی از میانگین پایدار گرفته می‌شود، نه این یک فریم.
+         اگر تاریخچه کم است (کاربر سریع زد)، همین فریم را با احتیاط می‌گیریم. */
+      const sm = scoreHist.length >= 3
+        ? smoothScore(a.score)
+        : { value: a.score, stable: false, samples: scoreHist.length };
+      if (a.ok) a.score = sm.value;
       const el = $('jaunCamResult');
       if (!a.ok) {
         el.innerHTML = '<div class="result-box warn"><h4>⚠️ نمونه کافی نیست</h4><p>' + a.reason + '</p></div>';
@@ -2089,6 +2144,9 @@
                 : 'پایش روزانه کافی است. تغذیهٔ کافی و نور طبیعی کمک می‌کند.') +
           '</p>' +
           '<p class="small muted">' + (whiteRef ? 'کالیبراسیون سفید فعال' : 'بدون کالیبراسیون — برای دقت بیشتر دکمه کالیبراسیون را بزنید') + '</p>' +
+          '<p class="small muted">' + (sm.samples >= 4
+            ? '📊 میانگین ' + fa(sm.samples) + ' نمونهٔ پایدار (نوسان حذف شد)'
+            : '⏳ نمونه کم بود — ۲ ثانیه دوربین را ثابت نگه دارید و دوباره بزنید') + '</p>' +
         '</div>' +
         '<div class="row mt" style="gap:8px">' +
           '<button class="btn sm soft" style="flex:1" onclick="Jaundice.evaluateFromCamera(' + a.score.toFixed(1) + ')">مقایسه با آستانه سنی</button>' +
@@ -3276,7 +3334,6 @@
         '<div class="row gap" style="margin-top:10px">' +
           '<button class="btn ghost" data-ls="copy">📋 کپی متن</button>' +
           '<button class="btn ghost" data-ls="big">🔠 متن درشت</button>' +
-          '<button class="btn" data-ls="hum">🎵 پخش ملودی این لالایی</button>' +
         '</div>';
 
       sh.classList.add('open');
@@ -3294,16 +3351,6 @@
         sh.classList.toggle('ls-big');
         toast(sh.classList.contains('ls-big') ? '🔠 متن درشت شد' : 'متن عادی شد');
       };
-      /* هر لالایی آهنگ خودش را دارد — از موتور آهنگ‌سازی استفاده می‌کند
-         */
-      sh.querySelector('[data-ls="hum"]').onclick = () => {
-        const styleFor = { l1: 'deep', l2: 'soft', l3: 'deep', l4: 'music', l5: 'deep', l6: 'soft' };
-        const style = styleFor[s.id] || 'soft';
-        if (music) { stopMusic(); toast('⏹ متوقف شد'); return; }
-        compose({ type: 'auto' }, style);
-        sh.classList.add('ls-playing');
-      };
-
       if (!silent && typeof sh.scrollIntoView === 'function') {
         sh.scrollIntoView({ behavior: 'smooth', block: 'start' });
       }
@@ -4224,8 +4271,8 @@
       return sp;
     }
 
-    /* ساخت بوم کارت: طرح یادگاری
-       چیدمان از بالا: قلب → قاب عکس → عنوان → چیپ‌های اندازه → تاریخ */
+    /* ساخت بوم کارت: طرح گل‌دوزی
+       ساختار: حلقهٔ گل دور عکس گرد، متن تبریک درشت، نام کودک، چیپ‌های اندازه */
     function buildCanvas(ageM, note) {
       const W = 1080, H = 1350;
       const cv = document.createElement('canvas');
@@ -4233,137 +4280,192 @@
       const g = cv.getContext('2d');
       if (!g) return null;
 
-      /* ---------- ۱) پس‌زمینهٔ کرم با گرادیان نرم (بدون آرتیفکت) ---------- */
-      const bg = g.createLinearGradient(0, 0, 0, H);
-      bg.addColorStop(0, '#fff8f1');
-      bg.addColorStop(0.5, '#fdf6ee');
-      bg.addColorStop(1, '#f7f1ea');
+      /* ---------- ۱) پس‌زمینهٔ صورتی-کرم گرم ---------- */
+      const bg = g.createLinearGradient(0, 0, W, H);
+      bg.addColorStop(0, '#fff6f7');
+      bg.addColorStop(0.5, '#fdf2f8');
+      bg.addColorStop(1, '#fef6ec');
       g.fillStyle = bg;
       g.fillRect(0, 0, W, H);
 
-      // نقطه‌های ریز تزئینی
-      g.fillStyle = 'rgba(214,211,209,0.30)';
-      for (let y = 42; y < H; y += 52) {
-        for (let x = 42; x < W; x += 52) {
-          g.beginPath(); g.arc(x, y, 1.4, 0, 7); g.fill();
+      // بافت نقطه‌ای ملایم
+      g.fillStyle = 'rgba(244,114,182,0.10)';
+      for (let y = 40; y < H; y += 54) {
+        for (let x = 40; x < W; x += 54) {
+          g.beginPath(); g.arc(x, y, 1.5, 0, 7); g.fill();
         }
       }
 
-      /* ---------- ۲) قاب عکس ---------- */
-      const pad = 72;
-      const frameW = W - pad * 2;      // 936
-      const frameH = 760;
-      const frameY = 176;
-      const frameBot = frameY + frameH;   // 936
-      const FR = 44;
+      /* ---------- ۲) حلقهٔ گل دور عکس ---------- */
+      const cx = W / 2;
+      const cy = 530;
+      const R = 325;             // شعاع عکس گرد
+      const RING = 86;           // ضخامت حلقهٔ گل
 
-      // سایهٔ نرم
+      // حلقهٔ رنگی پشت گل‌ها
+      const ring = g.createRadialGradient(cx, cy, R - 6, cx, cy, R + RING);
+      ring.addColorStop(0, 'rgba(251,207,232,0.55)');
+      ring.addColorStop(0.55, 'rgba(252,231,243,0.85)');
+      ring.addColorStop(1, 'rgba(254,243,199,0.35)');
+      g.fillStyle = ring;
+      g.beginPath(); g.arc(cx, cy, R + RING, 0, Math.PI * 2); g.fill();
+
+      /* ---------- ۳) عکس گرد با سایه ---------- */
       g.save();
-      g.shadowColor = 'rgba(120,53,15,0.16)';
-      g.shadowBlur = 38; g.shadowOffsetY = 14;
+      g.shadowColor = 'rgba(190,24,93,0.22)';
+      g.shadowBlur = 34; g.shadowOffsetY = 10;
       g.fillStyle = '#ffffff';
-      roundRect(g, pad, frameY, frameW, frameH, FR); g.fill();
+      g.beginPath(); g.arc(cx, cy, R + 9, 0, Math.PI * 2); g.fill();
       g.restore();
 
-      // عکس داخل قاب گرد
       g.save();
-      roundRect(g, pad, frameY, frameW, frameH, FR); g.clip();
+      g.beginPath(); g.arc(cx, cy, R, 0, Math.PI * 2); g.clip();
       const iw = img.naturalWidth || img.width;
       const ih = img.naturalHeight || img.height;
-      const sc = Math.max(frameW / iw, frameH / ih);
+      const sc = Math.max((R * 2) / iw, (R * 2) / ih);
       const dw = iw * sc, dh = ih * sc;
-      g.drawImage(img, pad + (frameW - dw) / 2, frameY + (frameH - dh) / 2, dw, dh);
-
-      // سایهٔ ملایم پایین عکس (فقط برای خوانایی نام)
-      const grd = g.createLinearGradient(0, frameBot - 230, 0, frameBot);
-      grd.addColorStop(0, 'rgba(0,0,0,0)');
-      grd.addColorStop(1, 'rgba(0,0,0,0.42)');
-      g.fillStyle = grd;
-      g.fillRect(pad, frameBot - 230, frameW, 230);
+      g.drawImage(img, cx - dw / 2, cy - dh / 2, dw, dh);
       g.restore();
 
-      /* ---------- ۳) برچسب ماه ---------- */
-      g.font = 'bold 50px Vazirmatn, Tahoma, sans-serif';
-      const mTxt = 'ماه ' + fa(ageM);
-      const mw = g.measureText(mTxt).width;
-      const pillW = mw + 70, pillH = 94;
-      const pillX = pad + 30, pillY = frameY + 30;
-      g.save();
-      g.shadowColor = 'rgba(15,23,42,0.20)'; g.shadowBlur = 18; g.shadowOffsetY = 5;
-      g.fillStyle = '#ffffff';
-      roundRect(g, pillX, pillY, pillW, pillH, 28); g.fill();
-      g.restore();
-      textC(g, mTxt, pillX + pillW / 2, pillY + pillH / 2, null, '#be185d');
+      // حلقهٔ نازک سفید روی لبهٔ عکس
+      g.strokeStyle = 'rgba(255,255,255,0.95)';
+      g.lineWidth = 7;
+      g.beginPath(); g.arc(cx, cy, R + 3, 0, Math.PI * 2); g.stroke();
 
-      /* ---------- ۴) نام و جمله داخل عکس ---------- */
-      const name = (state.child.name || 'نی‌نی').slice(0, 20);
-      textFit(g, name, W / 2, frameBot - 152, frameW - 96, 80, 32,
-        (sp) => 'bold ' + sp + 'px Vazirmatn, Tahoma, sans-serif', '#ffffff');
-      if (note) {
-        textFit(g, note, W / 2, frameBot - 80, frameW - 110, 38, 18,
-          (sp) => sp + 'px Vazirmatn, Tahoma, sans-serif', 'rgba(255,255,255,0.95)');
+      /* ---------- ۴) گل‌ها دور حلقه ---------- */
+      const petalColors = ['#f9a8d4', '#fbcfe8', '#fda4af', '#fcd34d', '#f5d0fe', '#fecdd3'];
+      const centerColors = ['#fbbf24', '#f472b6', '#fb923c'];
+      const N = 20;
+      for (let i = 0; i < N; i++) {
+        const a = (i / N) * Math.PI * 2 - Math.PI / 2;
+        const rr = R + RING * 0.52;
+        const fx = cx + Math.cos(a) * rr;
+        const fy = cy + Math.sin(a) * rr;
+        const size = i % 2 === 0 ? 34 : 24;
+        flower(g, fx, fy, size,
+          petalColors[i % petalColors.length],
+          centerColors[i % centerColors.length], a);
+      }
+      // برگ‌های کوچک بین گل‌ها
+      for (let i = 0; i < N; i++) {
+        const a = ((i + 0.5) / N) * Math.PI * 2 - Math.PI / 2;
+        const rr = R + RING * 0.14;
+        const lx = cx + Math.cos(a) * rr;
+        const ly = cy + Math.sin(a) * rr;
+        leaf(g, lx, ly, 16, a + Math.PI / 2);
       }
 
-      /* ---------- ۵) قلب بالای قاب با دو خط کنار ---------- */
-      g.save();
-      g.shadowColor = 'rgba(190,24,93,0.22)'; g.shadowBlur = 14; g.shadowOffsetY = 3;
-      g.fillStyle = '#f472b6';
-      heart(g, W / 2, 98, 40);
-      g.restore();
-      g.strokeStyle = '#fbcfe8'; g.lineWidth = 3; g.lineCap = 'round';
-      g.beginPath(); g.moveTo(W / 2 - 118, 100); g.lineTo(W / 2 - 68, 100); g.stroke();
-      g.beginPath(); g.moveTo(W / 2 + 68, 100); g.lineTo(W / 2 + 118, 100); g.stroke();
+      /* ---------- ۴.۵) تزئین گوشه‌ها ---------- */
+      const cornerDeco = (bx, by, dirX, dirY) => {
+        for (let i = 0; i < 5; i++) {
+          const a = (i / 5) * Math.PI * 0.5;
+          const d1 = 34 + i * 27, d2 = 34 + i * 27;
+          flower(g, bx + dirX * d1 * Math.cos(a) + dirX * 22,
+                     by + dirY * d2 * Math.sin(a) + dirY * 22,
+                     20 + (4 - i) * 3,
+                     petalColors[(i + 1) % petalColors.length],
+                     centerColors[i % centerColors.length], a);
+        }
+      };
+      cornerDeco(28, 28, 1, 1);
+      cornerDeco(W - 28, 28, -1, 1);
+      cornerDeco(28, H - 28, 1, -1);
+      cornerDeco(W - 28, H - 28, -1, -1);
 
-      /* ---------- ۶) عنوان ---------- */
-      textFit(g, 'یادگاری ماه ' + fa(ageM), W / 2, frameBot + 74, W - 240, 52, 30,
-        (sp) => 'bold ' + sp + 'px Vazirmatn, Tahoma, sans-serif', '#78350f');
+      /* ---------- ۵) متن «۷ ماهگی مبارک عشقم» ---------- */
+      const congrats = fa(ageM) + ' ماهگی مبارک عشقم';
+      textFit(g, congrats, cx, cy + R + RING + 76, W - 120, 68, 32,
+        (sp) => 'bold ' + sp + 'px Vazirmatn, Tahoma, sans-serif', '#be185d');
 
-      /* ---------- ۷) چیپ‌های قد / وزن / دور سر ---------- */
+      // خط تزئینی دو طرف
+      g.strokeStyle = '#f9a8d4'; g.lineWidth = 3; g.lineCap = 'round';
+      g.beginPath(); g.moveTo(cx - 320, cy + R + RING + 132); g.lineTo(cx - 150, cy + R + RING + 132); g.stroke();
+      g.beginPath(); g.moveTo(cx + 150, cy + R + RING + 132); g.lineTo(cx + 320, cy + R + RING + 132); g.stroke();
+
+      /* ---------- ۶) نام کودک ---------- */
+      const name = (state.child.name || 'نی‌نی').slice(0, 20);
+      textFit(g, name, cx, cy + R + RING + 180, W - 300, 44, 22,
+        (sp) => 'bold ' + sp + 'px Vazirmatn, Tahoma, sans-serif', '#9d174d');
+
+      /* ---------- ۷) جملهٔ والدین ---------- */
+      if (note) {
+        textFit(g, note, cx, cy + R + RING + 232, W - 260, 31, 18,
+          (sp) => sp + 'px Vazirmatn, Tahoma, sans-serif', '#a1a1aa');
+      }
+
+      /* ---------- ۸) چیپ‌های قد/وزن/دور سر ---------- */
       const m = measureNear(ageM);
       const stats = [];
       if (m && m.weight != null) stats.push([fa(m.weight.toFixed(2)), 'کیلوگرم', '#0e7490']);
       if (m && m.height != null) stats.push([fa(m.height.toFixed(1)), 'سانتی‌متر', '#15803d']);
       if (m && m.head != null) stats.push([fa(m.head.toFixed(1)), 'دور سر', '#b45309']);
 
-      if (!stats.length) {
-        textC(g, 'یادگاری این ماه', W / 2, frameBot + 158,
-          '32px Vazirmatn, Tahoma, sans-serif', '#a8a29e');
-      } else {
-        const chipH = 138;
-        const chipY = frameBot + 112;
-        const colW = (W - 140) / stats.length;
+      if (stats.length) {
+        const chipH = 116;
+        const chipY = H - 248;
+        const colW = (W - 150) / stats.length;
         stats.forEach((st, i) => {
-          const cx = W - 70 - colW * (i + 0.5);
+          const ccx = W - 75 - colW * (i + 0.5);
           const chipW = colW - 20;
           g.save();
-          g.shadowColor = 'rgba(120,53,15,0.10)'; g.shadowBlur = 14; g.shadowOffsetY = 4;
-          g.fillStyle = '#ffffff';
-          roundRect(g, cx - chipW / 2, chipY, chipW, chipH, 22); g.fill();
+          g.shadowColor = 'rgba(190,24,93,0.10)'; g.shadowBlur = 12; g.shadowOffsetY = 4;
+          g.fillStyle = 'rgba(255,255,255,0.95)';
+          roundRect(g, ccx - chipW / 2, chipY, chipW, chipH, 20); g.fill();
           g.restore();
-          textC(g, st[0], cx, chipY + 48, 'bold 60px Vazirmatn, Tahoma, sans-serif', st[2]);
-          textC(g, st[1], cx, chipY + 102, '29px Vazirmatn, Tahoma, sans-serif', '#a8a29e');
+          textC(g, st[0], ccx, chipY + 38, 'bold 48px Vazirmatn, Tahoma, sans-serif', st[2]);
+          textC(g, st[1], ccx, chipY + 78, '24px Vazirmatn, Tahoma, sans-serif', '#a8a29e');
         });
       }
 
-      /* ---------- ۸) تاریخ + امضا ---------- */
+      /* ---------- ۹) تاریخ + امضا ---------- */
       const t = Jalali.today();
-      textC(g, Jalali.format(t), W / 2, H - 96,
-        '31px Vazirmatn, Tahoma, sans-serif', '#c9c4bd');
-      textC(g, '♥ نی‌نی‌یار', W / 2, H - 48,
-        '27px Vazirmatn, Tahoma, sans-serif', '#ded9d3');
+      textC(g, Jalali.format(t), cx, H - 84,
+        '29px Vazirmatn, Tahoma, sans-serif', '#d4b8c4');
+      textC(g, '♥ نی‌نی‌یار', cx, H - 40,
+        '26px Vazirmatn, Tahoma, sans-serif', '#e7cad6');
 
       return cv;
     }
 
-    /* رسم قلب */
-    function heart(g, cx, cy, size) {
+    /* ---------- گل با گلبرگ‌های گرد ---------- */
+    function flower(g, x, y, size, petalColor, centerColor, rot) {
+      const petals = 5;
+      g.save();
+      g.translate(x, y);
+      g.rotate(rot || 0);
+      // گلبرگ‌ها
+      for (let i = 0; i < petals; i++) {
+        const a = (i / petals) * Math.PI * 2;
+        const px = Math.cos(a) * size * 0.52;
+        const py = Math.sin(a) * size * 0.52;
+        g.fillStyle = petalColor;
+        g.beginPath();
+        g.ellipse(px, py, size * 0.42, size * 0.30, a, 0, Math.PI * 2);
+        g.fill();
+      }
+      // مرکز
+      g.fillStyle = centerColor;
       g.beginPath();
-      const x = cx, y = cy, s = size;
-      g.moveTo(x, y + s * 0.65);
-      g.bezierCurveTo(x - s * 1.15, y - s * 0.05, x - s * 0.42, y - s * 0.95, x, y - s * 0.32);
-      g.bezierCurveTo(x + s * 0.42, y - s * 0.95, x + s * 1.15, y - s * 0.05, x, y + s * 0.65);
-      g.closePath();
+      g.arc(0, 0, size * 0.24, 0, Math.PI * 2);
       g.fill();
+      // نقطهٔ روشن
+      g.fillStyle = 'rgba(255,255,255,0.55)';
+      g.beginPath();
+      g.arc(-size * 0.07, -size * 0.07, size * 0.08, 0, Math.PI * 2);
+      g.fill();
+      g.restore();
+    }
+
+    /* ---------- برگ ---------- */
+    function leaf(g, x, y, size, rot) {
+      g.save();
+      g.translate(x, y);
+      g.rotate(rot || 0);
+      g.fillStyle = '#86efac';
+      g.beginPath();
+      g.ellipse(0, 0, size * 0.55, size * 0.28, 0, 0, Math.PI * 2);
+      g.fill();
+      g.restore();
     }
 
     function roundRect(g, x, y, w, h, r) {

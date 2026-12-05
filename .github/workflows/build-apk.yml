@@ -106,13 +106,13 @@ jobs:
           "$BT/apksigner" verify --print-certs "$OUT" | head -6
           ls -la "$OUT"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: niniyar-apk
           path: niniyar-*.apk
           if-no-files-found: error
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         if: steps.sign.outputs.mode == 'generated'
         with:
           name: niniyar-keystore-keep-safe

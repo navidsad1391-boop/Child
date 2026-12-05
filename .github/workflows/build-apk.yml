@@ -67,9 +67,7 @@ jobs:
             echo "keyPassword=$KEY_PASS"
           } > android/signing.properties
           echo "signing.properties نوشته شد:"; sed 's/Password=.*/Password=***/' android/signing.properties
-          cat >> android/gradle.properties <<'EOF'
-org.gradle.warning.mode=all
-EOF
+          echo "org.gradle.warning.mode=all" >> android/gradle.properties
 
       - name: Signing failed?
         if: steps.sign.outcome != 'success'

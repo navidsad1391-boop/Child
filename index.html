@@ -242,6 +242,7 @@
       <div class="card jtab" id="jPane-camera">
         <div class="card-title"><span class="em">📷</span> سنجش زردی با دوربین</div>
         <div class="card-sub">دوربین را روی پیشانی یا سینهٔ نوزاد بگیرید؛ کادر وسط را روی پوست نگه دارید. نور طبیعی و یکنواخت، بدون فلاش.</div>
+        <div id="camDiag" class="cam-diag"></div>
         <div class="cam-wrap cam-off" id="camWrap">
           <video id="jaunVideo" playsinline muted autoplay></video>
           <div class="cam-roi" id="camRoi"></div>
@@ -505,6 +506,7 @@
           </button>
         </div>
 
+        <div class="aq-hint" id="albumCamHint"></div>
         <button class="btn" style="margin-top:9px" onclick="Album.makeCard()">✨ ساختن کارت یادگاری</button>
 
         <div class="field" style="margin-top:12px">

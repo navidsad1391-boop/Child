@@ -1,7 +1,7 @@
 name: Build Myket APK
 
-# ساخت APK امضاشده برای آپلود در مایکت
-# اجرا: Actions → Build Myket APK → Run workflow  |  خروجی: Artifacts → niniyar-apk
+# ساخت APK قابل نصب برای اندروید
+# اجرا: Actions → Build Myket APK → Run workflow | خروجی: Artifacts → niniyar-apk
 on:
   workflow_dispatch:
     inputs:
@@ -25,51 +25,66 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Check signing secret
+      # ------------------------------------------------------------------
+      # امضا
+      # اگر Secretهای امضا تنظیم شده باشند → همان keystore ثابت استفاده می‌شود
+      # (برای انتشار در مایکت لازم است، چون مایکت امضای ثابت می‌خواهد).
+      # اگر تنظیم نشده باشند → یک keystore ساخته می‌شود و به‌عنوان artifact
+      # ذخیره می‌شود تا APK نصب‌شدنی تحویل داده شود.
+      # ------------------------------------------------------------------
+      - name: Prepare signing
+        id: sign
         env:
-          KS: ${{ secrets.MYKET_KEYSTORE_B64 }}
-        run: |
-          if [ -z "$KS" ]; then
-            echo "::error::secret MYKET_KEYSTORE_B64 is not set. Myket requires a stable signature."
-            exit 1
-          fi
-
-      - name: Decode keystore and write signing config
-        env:
-          KS: ${{ secrets.MYKET_KEYSTORE_B64 }}
+          KS_B64: ${{ secrets.MYKET_KEYSTORE_B64 }}
           KS_PASS: ${{ secrets.MYKET_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.MYKET_KEY_ALIAS }}
           KEY_PASS: ${{ secrets.MYKET_KEY_PASSWORD }}
         run: |
+          set -e
           mkdir -p "$RUNNER_TEMP/ks"
-          printf '%s' "$KS" | base64 -d > "$RUNNER_TEMP/ks/release.jks"
-          SIGNING_JSON=$(python3 -c "
-          import json, os
-          print(json.dumps({
-              'storeFile': os.environ['RUNNER_TEMP_KS'] + '/release.jks',
-              'storePassword': os.environ['KS_PASS'],
-              'keyAlias': os.environ['KEY_ALIAS'],
-              'keyPassword': os.environ['KEY_PASS'],
-          }))
-          ")
+          KS="$RUNNER_TEMP/ks/release.jks"
+          if [ -n "$KS_B64" ]; then
+            printf '%s' "$KS_B64" | base64 -d > "$KS"
+            echo "mode=secret" >> $GITHUB_OUTPUT
+            echo "امضا: keystore از Secretها خوانده شد (ثابت — مناسب مایکت)"
+          else
+            PASS="niniyar-$(openssl rand -hex 8)"
+            keytool -genkeypair -v -keystore "$KS" -alias niniyar \
+              -keyalg RSA -keysize 2048 -validity 10950 \
+              -storepass "$PASS" -keypass "$PASS" \
+              -dname "CN=Niniyar, OU=Baby Care, O=Niniyar, L=Tehran, C=IR"
+            KS_PASS="$PASS"; KEY_ALIAS="niniyar"; KEY_PASS="$PASS"
+            echo "mode=generated" >> $GITHUB_OUTPUT
+            echo "::warning::Secret امضا تنظیم نشده بود — keystore موقت ساخته شد. برای انتشار در مایکت Secretها را اضافه کنید."
+          fi
+          SIGNING_JSON=$(KEYSTORE_PATH="$KS" KS_PASS="$KS_PASS" KEY_ALIAS="$KEY_ALIAS" KEY_PASS="$KEY_PASS" python3 -c "import json,os;print(json.dumps({'storeFile':os.environ['KEYSTORE_PATH'],'storePassword':os.environ['KS_PASS'],'keyAlias':os.environ['KEY_ALIAS'],'keyPassword':os.environ['KEY_PASS']}))")
           echo "SIGNING_JSON=$SIGNING_JSON" >> $GITHUB_ENV
-        env:
-          RUNNER_TEMP_KS: ${{ runner.temp }}/ks
 
       - name: Build release APK
         run: |
           cd android
           gradle wrapper --gradle-version 8.7
-          ./gradlew --no-daemon assembleRelease -PversionName="${{ inputs.version_name }}" -PversionCode="${{ inputs.version_code }}"
+          ./gradlew --no-daemon assembleRelease \
+            -PversionName="${{ inputs.version_name }}" \
+            -PversionCode="${{ inputs.version_code }}"
 
       - name: Collect APK
         run: |
           APK=$(find android -name "*.apk" -type f | head -1)
+          test -n "$APK"
           echo "found: $APK"
           cp "$APK" "niniyar-${{ inputs.version_name }}.apk"
+          ls -la niniyar-*.apk
 
       - uses: actions/upload-artifact@v4
         with:
           name: niniyar-apk
           path: niniyar-*.apk
           if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        if: steps.sign.outputs.mode == 'generated'
+        with:
+          name: niniyar-keystore-keep-safe
+          path: ${{ runner.temp }}/ks/release.jks
+          if-no-files-found: warning

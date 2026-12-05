@@ -1337,3 +1337,59 @@ body.dark .cd-meta span { background: rgba(255,255,255,.08); color: #b6c3d6; }
 .aq-hint.bad { background: #fef2f2; color: #991b1b; border: 1px solid #fecaca; }
 body.dark .aq-hint.warn { background: #241305; color: #fdba74; border-color: #7c2d12; }
 body.dark .aq-hint.bad { background: #2a0c0c; color: #fca5a5; border-color: #7f1d1d; }
+
+/* ================= مرکز دسترسی‌ها (Permission Center) ================= */
+.perm-loading { text-align: center; font-size: 11px; color: var(--text-3); padding: 18px 0; }
+
+.perm-row {
+  border-radius: 16px; padding: 12px 13px; margin-bottom: 9px;
+  border: 1.5px solid var(--line); background: #fff;
+}
+.perm-row.ok { border-color: #bbf7d0; background: linear-gradient(160deg, #f0fdf4, #f7fef9); }
+.perm-row.warn { border-color: #fed7aa; background: linear-gradient(160deg, #fff7ed, #fffbeb); }
+.perm-row.bad { border-color: #fecaca; background: linear-gradient(160deg, #fef2f2, #fff1f2); }
+.perm-row.info { border-color: #bfdbfe; background: linear-gradient(160deg, #eff6ff, #f8fbff); }
+body.dark .perm-row { background: #121c2e; border-color: #1e3a63; }
+body.dark .perm-row.ok { background: linear-gradient(160deg, #06251a, #0a2e20); border-color: #166534; }
+body.dark .perm-row.warn { background: linear-gradient(160deg, #2b1806, #33200a); border-color: #7c2d12; }
+body.dark .perm-row.bad { background: linear-gradient(160deg, #2a0c0c, #331010); border-color: #7f1d1d; }
+body.dark .perm-row.info { background: linear-gradient(160deg, #0b1a2e, #122440); border-color: #1e40af; }
+
+.pr-h { display: flex; align-items: flex-start; gap: 9px; }
+.pr-ic { font-size: 20px; flex: none; line-height: 1.2; }
+.pr-t { flex: 1; min-width: 0; }
+.pr-t b { display: block; font-size: 12px; font-weight: 900; color: var(--text); line-height: 1.55; }
+.pr-t small { display: block; font-size: 10px; color: var(--text-3); line-height: 1.8; margin-top: 2px; }
+.pr-st {
+  flex: none; font-size: 8.5px; font-weight: 800; padding: 3px 7px; border-radius: 7px;
+  background: #f1f5f9; color: #475569; white-space: nowrap;
+}
+.pr-st.ok { background: #dcfce7; color: #15803d; }
+.pr-st.warn { background: #ffedd5; color: #c2410c; }
+.pr-st.bad { background: #fee2e2; color: #b91c1c; }
+body.dark .pr-st { background: rgba(255,255,255,.1); color: #cbd5e1; }
+body.dark .pr-st.ok { background: rgba(22,163,74,.22); color: #86efac; }
+body.dark .pr-st.warn { background: rgba(245,158,11,.22); color: #fdba74; }
+body.dark .pr-st.bad { background: rgba(239,68,68,.22); color: #fca5a5; }
+
+.pr-steps { margin: 9px 0 0; padding-inline-start: 16px; }
+.pr-steps li { font-size: 10px; line-height: 1.9; color: var(--text-2); margin-bottom: 2px; }
+.pr-steps li::marker { color: var(--brand); font-weight: 800; font-size: 9px; }
+
+.pr-btn { margin-top: 9px; width: 100%; }
+
+/* دکمهٔ اقدام داخل کارت تشخیص دوربین */
+.cd-act { width: 100%; margin-top: 9px; background: var(--brand); color: #fff; font-weight: 800; }
+.cd-act:active { background: var(--brand-dark); }
+.cd-link {
+  display: flex; align-items: center; gap: 7px; margin-top: 8px;
+  background: rgba(255,255,255,.8); border: 1px dashed rgba(148,163,184,.6);
+  border-radius: 9px; padding: 6px 8px;
+}
+.cd-link span {
+  flex: 1; min-width: 0; font-size: 9px; direction: ltr; text-align: left;
+  color: #334155; font-family: ui-monospace, monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.cd-link .btn { flex: none; }
+body.dark .cd-link { background: rgba(255,255,255,.06); border-color: rgba(148,163,184,.35); }
+body.dark .cd-link span { color: #cbd5e1; }

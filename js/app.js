@@ -2028,10 +2028,10 @@
     const HOSTS = {
       myket: {
         fa: 'مایکت (Myket)',
-        android: ['داخل مایکت، صفحهٔ این برنامه را باز کرده‌اید — مایکت از خودش مرورگر دارد و آن مرورگر دوربین را قفل کرده است.',
-                  'بالا-راست صفحه، منوی ⋮ را بزنید.',
-                  'گزینهٔ «باز کردن در مرورگر» / «Open in browser» را بزنید.',
-                  'یا این آدرس را کپی و در Chrome بچسبانید: navidsad1391-boop.github.io/Child',
+        android: ['این صفحه را مایکت در مرورگر داخلی خودش باز کرده — همان مرورگر دوربین و میکروفون را قفل کرده است. مشکل از گوشی یا دسترسی‌های شما نیست.',
+                  'راه ۱ (بهترین): برنامهٔ اصلی نی‌نی‌یار را نصب کنید — فایل APK امضاشده در صفحهٔ Releases همین پروژه است و در مایکت هم منتشر می‌شود.',
+                  'راه ۲: بالای همین صفحه، منوی ⋮ را بزنید → «باز کردن در مرورگر» / «Open in browser».',
+                  'راه ۳: این آدرس را کپی و در Chrome بچسبانید: navidsad1391-boop.github.io/Child',
                   'در Chrome، وقتی پرسید «اجازهٔ دوربین؟» → Allow (اجازه می‌دهم).'],
         ios: ['مایکت مخصوص اندروید است — روی آیفون، Safari را باز کنید.'],
         fix: 'از منوی ⋮ → «باز کردن در مرورگر»',
@@ -2237,6 +2237,7 @@
           steps: env.isIOS ? h.ios : h.android,
           action: env.isIOS ? '' : 'openChrome',
           showLink: true,
+          apk: !env.isIOS,
           fix: h.fix,
         };
       }
@@ -2253,6 +2254,7 @@
         '<div class="cd-tt"><b>' + g.title + '</b><small>' + g.body + '</small></div></div>' +
         '<ol class="cd-steps">' + g.steps.map(function (x) { return '<li>' + x + '</li>'; }).join('') + '</ol>' +
         (g.action ? '<button class="btn tiny cd-act" onclick="Jaundice.openInChrome()">🌐 باز کردن در Chrome</button>' : '') +
+        (g.apk ? '<button class="btn tiny ghost cd-apk" onclick="Jaundice.openApk()">💾 گرفتن نسخهٔ نصبی (APK)</button>' : '') +
         (g.showLink ? '<div class="cd-link"><span>' + location.origin + '/Child/</span>' +
           '<button class="btn tiny ghost" onclick="Jaundice.copyLink()">📋 کپی لینک</button></div>' : '');
     }
@@ -2269,6 +2271,16 @@
       }
       try { location.href = chromeDeepLink(); }
       catch (e) { copyLink(); }
+    }
+
+    /* دانلود نسخهٔ نصبی اندروید (APK امضاشده) */
+    function openApk() {
+      const url = 'https://github.com/navidsad1391-boop/Child/releases/latest';
+      try {
+        const w = global.open(url, '_blank');
+        if (!w) location.href = url;
+      } catch (e) { location.href = url; }
+      toast('نسخهٔ نصبی: صفحهٔ دانلود باز شد');
     }
 
     function copyLink() {
@@ -2720,7 +2732,7 @@
       evaluate, fillNow, renderZone, setTab, toggleCamera, flipCamera,
       scanOnce, calibrate, evaluateFromCamera, stopCamera,
       renderCamDiag, camError, envInfo, cameraPermissionState, showCamFailCard,
-      permSteps, permCardHtml, openInChrome, copyLink, browserName, isStandalone, HOSTS, BROWSERS, chromeDeepLink,
+      permSteps, permCardHtml, openInChrome, openApk, copyLink, browserName, isStandalone, HOSTS, BROWSERS, chromeDeepLink,
     };
   })();
 
@@ -3592,9 +3604,16 @@
           ? ['Safari را باز کنید و همین آدرس را بیاورید',
              'دکمهٔ «اشتراک‌گذاری» (مربع با فلش بالا) را بزنید',
              '«Add to Home Screen» / «افزودن به صفحهٔ اصلی» را انتخاب کنید']
-          : ['آدرس را در Chrome باز کنید',
-             'منوی ⋮ → «Add to Home screen» / «افزودن به صفحهٔ اصلی»',
-             'یا منوی ⋮ → «Install app» / «نصب برنامه»']),
+          : inApp
+            ? ['در همین صفحه دکمهٔ «💾 گرفتن نسخهٔ نصبی» را بزنید',
+               'فایل APK را نصب کنید — آیکون نی‌نی‌یار روی صفحهٔ اصلی می‌آید',
+               'بار اول اندروید اجازهٔ دوربین و میکروفون را می‌پرسد → Allow',
+               'دیگر هیچ مرورگر داخلی‌ای وسط نیست']
+            : ['آدرس را در Chrome باز کنید',
+               'منوی ⋮ → «Add to Home screen» / «افزودن به صفحهٔ اصلی»',
+               'یا منوی ⋮ → «Install app» / «نصب برنامه»']),
+        btn: standalone || (env && env.isIOS) ? null
+          : { label: '💾 گرفتن نسخهٔ نصبی (APK)', fn: 'App.openApk()', cls: '' },
       }));
 
       /* ۶) ذخیره‌سازی (اطلاعات کودک) */
@@ -3623,7 +3642,8 @@
     exportData, importData, copyBackup, openSummary, copySummary, doctorSummary, isPreterm, toggleTheme, applyTheme,
     renderHome, renderAll, state, ageLabel, ageDaysOn, ageMonthsOn, fa, num,
     openPermCenter: PermCenter.open, renderPermCenter: PermCenter.render,
-    openInChrome: () => global.Jaundice.openInChrome(), copyLink: () => global.Jaundice.copyLink(),
+    openInChrome: () => global.Jaundice.openInChrome(), openApk: () => global.Jaundice.openApk(),
+    copyLink: () => global.Jaundice.copyLink(),
   };
   global.Growth = Growth;
   global.Vaccines = Vaccines;

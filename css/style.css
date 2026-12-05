@@ -1393,3 +1393,6 @@ body.dark .pr-st.bad { background: rgba(239,68,68,.22); color: #fca5a5; }
 .cd-link .btn { flex: none; }
 body.dark .cd-link { background: rgba(255,255,255,.06); border-color: rgba(148,163,184,.35); }
 body.dark .cd-link span { color: #cbd5e1; }
+
+/* دکمهٔ نسخهٔ نصبی داخل کارت دوربین */
+.cd-apk { width: 100%; margin-top: 7px; }

@@ -1,0 +1,234 @@
+package ir.niniyar.app;
+
+import android.Manifest;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.view.KeyEvent;
+import android.view.Window;
+import android.view.WindowManager;
+import android.webkit.PermissionRequest;
+import android.webkit.SslErrorHandler;
+import android.webkit.WebChromeClient;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.net.http.SslError;
+import android.widget.ProgressBar;
+
+import androidx.annotation.NonNull;
+import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.app.ActivityCompat;
+import androidx.core.content.ContextCompat;
+import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
+
+
+/**
+ * نی‌نی‌یار — پوستهٔ اندروید
+ * ------------------------------------------------------------
+ * این اپ فقط یک WebView کامل است که سایت را باز می‌کند، ولی برخلاف
+ * «مرورگر داخلی مایکت» سه کار را درست انجام می‌دهد:
+ *   ۱) درخواست دوربین/میکروفون صفحه را به خود اندروید پاس می‌دهد
+ *      (onPermissionRequest) → پنجرهٔ اجازهٔ واقعی اندروید بالا می‌آید.
+ *   ۲) دکمهٔ «بازگشت» گوشی صفحه‌های داخلی اپ را می‌بندد، نه کل اپ را.
+ *   ۳) اگر اینترنت نبود، صفحهٔ آفلاین (Service Worker) لود می‌شود.
+ */
+public class MainActivity extends AppCompatActivity {
+
+    /** آدرس برنامه — همان نسخهٔ GitHub Pages */
+    private static final String HOME_URL = "https://navidsad1391-boop.github.io/Child/";
+
+    /** کد درخواست مجوز اندروید */
+    private static final int REQ_CAM_MIC = 101;
+
+    private WebView web;
+    private ProgressBar bar;
+    private SwipeRefreshLayout swipe;
+    /** درخواست معلق WebView تا وقتی کاربر به پنجرهٔ اندروید جواب بدهد */
+    private PermissionRequest pendingRequest;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        requestWindowFeature(Window.FEATURE_NO_TITLE);
+        getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+
+        setContentView(R.layout.activity_main);
+        web = findViewById(R.id.web);
+        bar = findViewById(R.id.bar);
+        swipe = findViewById(R.id.swipe);
+
+        setupWebView();
+
+        swipe.setOnRefreshListener(() -> web.reload());
+
+        if (savedInstanceState == null) {
+            web.loadUrl(HOME_URL);
+        } else {
+            web.restoreState(savedInstanceState);
+        }
+    }
+
+    private void setupWebView() {
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);            // localStorage: همهٔ داده‌های کودک
+        s.setDatabaseEnabled(true);
+        s.setMediaPlaybackRequiresUserGesture(false);
+        s.setAllowFileAccess(false);
+        s.setAllowContentAccess(false);
+        s.setLoadWithOverviewMode(true);
+        s.setUseWideViewPort(true);
+        s.setSupportZoom(false);
+        s.setCacheMode(WebSettings.LOAD_DEFAULT);
+        if (Build.VERSION.SDK_INT >= 21) {
+            s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        }
+
+        WebView.setWebContentsDebuggingEnabled(false);
+
+        web.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, String url) {
+                if (url.startsWith("https://navidsad1391-boop.github.io/")
+                        || url.startsWith("http://navidsad1391-boop.github.io/")) {
+                    return false;   // داخل خود اپ بمان
+                }
+                // لینک‌های بیرونی (مایکت، ایمیل…) با مرورگر گوشی باز شوند
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+                } catch (Exception ignored) { }
+                return true;
+            }
+
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                bar.setVisibility(View.GONE);
+                swipe.setRefreshing(false);
+            }
+
+            @Override
+            public void onReceivedSslError(WebView view, SslErrorHandler handler, SslError error) {
+                // گواهی نامعتبر = هیچ‌وقت ادامه نده
+                handler.cancel();
+                bar.setVisibility(View.GONE);
+            }
+        });
+
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public void onProgressChanged(WebView view, int p) {
+                bar.setVisibility(p < 100 ? View.VISIBLE : View.GONE);
+                bar.setProgress(p);
+            }
+
+            /* ---------------- قلب ماجرا ----------------
+               صفحه از ما دوربین/میکروفون می‌خواهد؛ ما اول اجازهٔ اندروید
+               را می‌گیریم، بعد به صفحه «grant» می‌دهیم. */
+            @Override
+            public void onPermissionRequest(final PermissionRequest request) {
+                runOnUiThread(() -> {
+                    if (Build.VERSION.SDK_INT < 23) {
+                        request.grant(request.getResources());
+                        return;
+                    }
+                    boolean needCam = false, needMic = false;
+                    for (String r : request.getResources()) {
+                        if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(r)) needCam = true;
+                        if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(r)) needMic = true;
+                    }
+
+                    boolean camOk = !needCam || ContextCompat.checkSelfPermission(
+                            MainActivity.this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED;
+                    boolean micOk = !needMic || ContextCompat.checkSelfPermission(
+                            MainActivity.this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
+
+                    if (camOk && micOk) {
+                        request.grant(request.getResources());
+                        return;
+                    }
+
+                    pendingRequest = request;
+                    java.util.ArrayList<String> perms = new java.util.ArrayList<>();
+                    if (needCam && !camOk) perms.add(Manifest.permission.CAMERA);
+                    if (needMic && !micOk) perms.add(Manifest.permission.RECORD_AUDIO);
+                    ActivityCompat.requestPermissions(MainActivity.this,
+                            perms.toArray(new String[0]), REQ_CAM_MIC);
+                });
+            }
+
+            @Override
+            public void onPermissionRequestCanceled(PermissionRequest request) {
+                pendingRequest = null;
+            }
+        });
+    }
+
+    /* نتیجهٔ پنجرهٔ اجازهٔ اندروید */
+    @Override
+    public void onRequestPermissionsResult(int code, @NonNull String[] perms, @NonNull int[] results) {
+        super.onRequestPermissionsResult(code, perms, results);
+        if (code != REQ_CAM_MIC || pendingRequest == null) return;
+
+        boolean allOk = true;
+        for (int r : results) {
+            if (r != PackageManager.PERMISSION_GRANTED) allOk = false;
+        }
+        try {
+            if (allOk) {
+                pendingRequest.grant(pendingRequest.getResources());
+            } else {
+                // اجازه نداد — از صفحه عذرخواهی نکن؛ پیام خودش را نشان می‌دهد
+                pendingRequest.deny();
+            }
+        } catch (Exception ignored) { }
+        pendingRequest = null;
+    }
+
+    /* دکمهٔ برگشت گوشی: اول داخل صفحه، بعد اپ */
+    @Override
+    public boolean onKeyDown(int keyCode, KeyEvent event) {
+        if (keyCode == KeyEvent.KEYCODE_BACK && web != null && web.canGoBack()) {
+            web.goBack();
+            return true;
+        }
+        return super.onKeyDown(keyCode, event);
+    }
+
+    @Override
+    protected void onSaveInstanceState(@NonNull Bundle out) {
+        super.onSaveInstanceState(out);
+        if (web != null) web.saveState(out);
+    }
+
+    @Override
+    protected void onPause() {
+        /* دوربین/میکروفون را وقتی اپ به پس‌زمینه رفت آزاد کن تا
+           برنامهٔ دیگری (یا دوربین خود گوشی) قفل نشود */
+        if (web != null) {
+            web.onPause();
+            web.pauseTimers();
+        }
+        super.onPause();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (web != null) {
+            web.onResume();
+            web.resumeTimers();
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (web != null) {
+            web.destroy();
+            web = null;
+        }
+        super.onDestroy();
+    }
+}

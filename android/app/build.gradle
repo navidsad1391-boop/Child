@@ -1,0 +1,51 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'ir.niniyar.app'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "ir.niniyar.app"
+        minSdk 21
+        targetSdk 34
+        versionCode (project.findProperty('versionCode') ?: '1').toInteger()
+        versionName (project.findProperty('versionName') ?: '1.0.0')
+    }
+
+    signingConfigs {
+        /* امضای ثابت مایکت: وردپرس‌ها از Secrets می‌آیند — بدون آن‌ها اصلاً بیلد نمی‌کنیم،
+           چون مایکت بیلد بدون امضای ثابت را قبول نمی‌کند. */
+        release {
+            def s = System.getenv("SIGNING_JSON")
+            if (s) {
+                def j = new groovy.json.JsonSlurper().parseText(s)
+                storeFile file(j.storeFile)
+                storePassword j.storePassword
+                keyAlias j.keyAlias
+                keyPassword j.keyPassword
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.release
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+        encoding "UTF-8"
+    }
+}
+
+dependencies {
+    implementation 'androidx.appcompat:appcompat:1.6.1'
+    implementation 'com.google.android.material:material:1.11.0'
+    implementation 'androidx.swiperefreshlayout:swiperefreshlayout:1.1.0'
+    implementation 'androidx.webkit:webkit:1.10.0'
+}

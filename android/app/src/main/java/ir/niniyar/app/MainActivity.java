@@ -23,7 +23,6 @@ import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
-import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
 
 
 /**
@@ -46,7 +45,6 @@ public class MainActivity extends AppCompatActivity {
 
     private WebView web;
     private ProgressBar bar;
-    private SwipeRefreshLayout swipe;
     /** درخواست معلق WebView تا وقتی کاربر به پنجرهٔ اندروید جواب بدهد */
     private PermissionRequest pendingRequest;
 
@@ -59,11 +57,9 @@ public class MainActivity extends AppCompatActivity {
         setContentView(R.layout.activity_main);
         web = findViewById(R.id.web);
         bar = findViewById(R.id.bar);
-        swipe = findViewById(R.id.swipe);
 
         setupWebView();
 
-        swipe.setOnRefreshListener(() -> web.reload());
 
         if (savedInstanceState == null) {
             web.loadUrl(HOME_URL);
@@ -75,6 +71,7 @@ public class MainActivity extends AppCompatActivity {
     private void setupWebView() {
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
+        s.setUserAgentString(s.getUserAgentString() + " NiniyarNative/1");
         s.setDomStorageEnabled(true);            // localStorage: همهٔ داده‌های کودک
         s.setDatabaseEnabled(true);
         s.setMediaPlaybackRequiresUserGesture(false);
@@ -107,7 +104,6 @@ public class MainActivity extends AppCompatActivity {
             @Override
             public void onPageFinished(WebView view, String url) {
                 bar.setVisibility(View.GONE);
-                swipe.setRefreshing(false);
             }
 
             @Override

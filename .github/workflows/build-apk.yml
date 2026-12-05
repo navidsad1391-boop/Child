@@ -83,7 +83,7 @@ jobs:
       - name: Build unsigned APK
         run: |
           set +e
-          gradle -p android --no-daemon assembleRelease > build.log 2>&1
+          gradle -p android --no-daemon assembleRelease -PversionName="${{ inputs.version_name }}" -PversionCode="${{ inputs.version_code }}" > build.log 2>&1
           CODE=$?
           set -e
           if [ $CODE -ne 0 ]; then

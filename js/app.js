@@ -1981,9 +1981,10 @@
       /* مرورگر داخلی اپ‌ها: این‌ها اجازهٔ دوربین نمی‌دهند یا ناقص می‌دهند.
          علامت‌ها: WebView اندروید (; wv)، مایکت، اینستاگرام، تلگرام، فیسبوک، لینکدین، لاین */
       const inAppRe = /; wv\)|MyketApp|Instagram|FBAN|FBAV|FB_IAB|Line\/|Twitter|LinkedIn|Telegram|Snapchat|Pinterest|MicroMessenger/i;
-      const inApp = inAppRe.test(ua)
+      const isNative = /NiniyarNative\/1/.test(ua);
+      const inApp = !isNative && (inAppRe.test(ua)
         || (/Android/.test(ua) && /Version\/4\.0/.test(ua))   // WebView قدیمی
-        || (/Android/.test(ua) && !/Chrome\/\d|Firefox\/\d|SamsungBrowser|Edge\//.test(ua));
+        || (/Android/.test(ua) && !/Chrome\/\d|Firefox\/\d|SamsungBrowser|Edge\//.test(ua)));
 
       /* iOS: همهٔ مرورگرها WebKit هستند ولی Safari/Chrome/Firefox اجازه می‌دهند؛
          مرورگر داخلی اپ‌ها معمولاً نمی‌دهند. */
@@ -2021,7 +2022,7 @@
       else if (/Chrome\/\d/i.test(ua)) browser = 'chrome';
       else if (/Safari\//i.test(ua)) browser = 'safari';
 
-      return { isSecure, isIOS, isAndroid, inApp, iosInApp, hasApi, host, browser, ua };
+      return { isSecure, isIOS, isAndroid, inApp, iosInApp, hasApi, host, browser, ua, isNative };
     }
 
     /* نام فارسی برنامهٔ میزبان + مراحلی که همان‌جا باید برود */
@@ -2031,7 +2032,6 @@
         android: ['این صفحه را مایکت در مرورگر داخلی خودش باز کرده — همان مرورگر دوربین و میکروفون را قفل کرده است. مشکل از گوشی یا دسترسی‌های شما نیست.',
                   'راه ۱ (بهترین): برنامهٔ اصلی نی‌نی‌یار را نصب کنید — فایل APK امضاشده در صفحهٔ Releases همین پروژه است و در مایکت هم منتشر می‌شود.',
                   'راه ۲: بالای همین صفحه، منوی ⋮ را بزنید → «باز کردن در مرورگر» / «Open in browser».',
-                  'راه ۳: این آدرس را کپی و در Chrome بچسبانید: navidsad1391-boop.github.io/Child',
                   'در Chrome، وقتی پرسید «اجازهٔ دوربین؟» → Allow (اجازه می‌دهم).'],
         ios: ['مایکت مخصوص اندروید است — روی آیفون، Safari را باز کنید.'],
         fix: 'از منوی ⋮ → «باز کردن در مرورگر»',
@@ -2210,72 +2210,26 @@
        → چیزی که کاربر باید در تنظیمات گوشی/مرورگر بزند */
     function permSteps() {
       const env = envInfo();
-      const standalone = isStandalone();
-
-      /* ۱) صفحه HTTPS نیست */
-      if (!env.isSecure) {
+      if (env.isNative) return null;
+      if (!env.isSecure || env.inApp || env.iosInApp) {
         return {
-          tone: 'bad', icon: '🔓',
-          title: 'صفحه امن نیست (HTTPS لازم است) — اجازهٔ دوربین هرگز پرسیده نمی‌شود',
-          body: 'مرورگرها فقط روی HTTPS اجازهٔ دوربین می‌دهند. آدرس فعلی: ' + location.origin,
-          steps: ['آدرس را کامل با https باز کنید:',
-                  'https://navidsad1391-boop.github.io/Child/',
-                  'اگر از لینک برنامهٔ دیگری آمده‌اید، همان را در Chrome بچسبانید'],
-          action: 'openChrome',
-          showLink: true,
+          tone: 'warn', icon: '📱', title: 'برای استفاده، برنامهٔ نی‌نی‌یار را نصب کنید',
+          body: 'برای دسترسی به دوربین، نسخهٔ نصبی را باز کنید و اجازهٔ دوربین را بدهید.',
+          steps: ['برنامهٔ نی‌نی‌یار را نصب و باز کنید', 'دکمهٔ روشن کردن دوربین را بزنید و اجازه را تأیید کنید'],
+          apk: !env.isIOS
         };
       }
-
-      /* ۲) مرورگر داخلی یک برنامه (مایکت، اینستاگرام…) — نام دقیقش را بگو */
-      if (env.inApp || env.iosInApp) {
-        const h = HOSTS[env.host] || HOSTS.other;
-        return {
-          tone: 'warn', icon: '📱',
-          title: 'الان داخل «' + h.fa + '» هستید — این برنامه اجازهٔ دوربین نمی‌دهد',
-          body: 'دوربین در مرورگر داخلی برنامه‌ها (WebView) بسته است. باید همین سایت را در Chrome' +
-            (env.isIOS ? ' یا Safari' : '') + ' باز کنید؛ آن‌جا اجازه می‌دهید و دوربین کار می‌کند.',
-          steps: env.isIOS ? h.ios : h.android,
-          action: env.isIOS ? '' : 'openChrome',
-          showLink: true,
-          apk: !env.isIOS,
-          fix: h.fix,
-        };
-      }
-
-      /* ۳) اجازهٔ دوربین برای همین سایت رد شده — مستقیم در تنظیمات */
       return null;
     }
 
-    /* کارت «چه اجازه‌ای بدهم؟» — همیشه یک جواب دقیق دارد */
     function permCardHtml() {
       const g = permSteps();
       if (!g) return '';
-      const install = (g.apk ? '<div class="cd-install">' +
-        '<div class="ci-t"><b>📲 نسخهٔ نصبی نی‌نی‌یار</b>' +
-        '<small>یک برنامهٔ مستقل با دوربین و میکروفون باز — آیکون می‌آید روی صفحهٔ اصلی</small></div>' +
-        '<button class="btn tiny cd-act" onclick="Jaundice.openApk()">💾 دانلود APK</button>' +
-        '</div>' : '');
+      const install = g.apk ? '<div class="cd-install"><div class="ci-t"><b>📲 نسخهٔ نصبی نی‌نی‌یار</b></div>' +
+        '<button class="btn tiny cd-act" onclick="Jaundice.openApk()">💾 دانلود APK</button></div>' : '';
       return install + '<div class="cd-head"><span class="cd-ic">' + g.icon + '</span>' +
         '<div class="cd-tt"><b>' + g.title + '</b><small>' + g.body + '</small></div></div>' +
-        '<ol class="cd-steps">' + g.steps.map(function (x) { return '<li>' + x + '</li>'; }).join('') + '</ol>' +
-        (g.action ? '<button class="btn tiny cd-act" onclick="Jaundice.openInChrome()">🌐 باز کردن در Chrome</button>' : '') +
-
-        (g.showLink ? '<div class="cd-link"><span>' + location.origin + '/Child/</span>' +
-          '<button class="btn tiny ghost" onclick="Jaundice.copyLink()">📋 کپی لینک</button></div>' : '');
-    }
-
-    function openInChrome() {
-      const env = envInfo();
-      if (env.isIOS) {
-        const u = location.href;
-        // iOS: تلاش برای باز کردن در Safari از طریق x-safari
-        try { location.href = u.replace(/^https:/, 'x-safari-https:'); } catch (e) {}
-        toast('آدرس را در Safari باز کنید');
-        copyLink();
-        return;
-      }
-      try { location.href = chromeDeepLink(); }
-      catch (e) { copyLink(); }
+        '<ol class="cd-steps">' + g.steps.map(x => '<li>' + x + '</li>').join('') + '</ol>';
     }
 
     /* دانلود نسخهٔ نصبی اندروید (APK امضاشده) */
@@ -2286,14 +2240,6 @@
         if (!w) location.href = url;
       } catch (e) { location.href = url; }
       toast('نسخهٔ نصبی: صفحهٔ دانلود باز شد');
-    }
-
-    function copyLink() {
-      const u = 'https://navidsad1391-boop.github.io/Child/';
-      try {
-        if (navigator.clipboard) navigator.clipboard.writeText(u);
-        toast('📋 لینک کپی شد — در Chrome بچسبانید');
-      } catch (e) { toast(u); }
     }
 
     /* ---------- کارت اختصاصی خطای دوربین (بعد از تلاش ناموفق) ---------- */
@@ -2369,7 +2315,12 @@
 
       let tone = 'ok', title = '', body = '', steps = [];
 
-      if (perm === 'denied') {
+      if (env.isNative && perm === 'denied') {
+        tone = 'bad';
+        title = 'اجازهٔ دوربین داده نشده است';
+        body = 'در تنظیمات گوشی، دسترسی دوربین نی‌نی‌یار را فعال کنید.';
+        steps = ['تنظیمات گوشی ← برنامه‌ها ← نی‌نی‌یار ← مجوزها ← دوربین', 'برنامه را دوباره باز کنید'];
+      } else if (perm === 'denied') {
         tone = 'bad';
         title = 'اجازهٔ دوربین برای این سایت رد شده است';
         body = 'مرورگر دیگر نمی‌پرسد، چون یک بار «بلوک» زده شده. باید دستی بازش کنید — همین الان.';
@@ -2737,7 +2688,7 @@
       evaluate, fillNow, renderZone, setTab, toggleCamera, flipCamera,
       scanOnce, calibrate, evaluateFromCamera, stopCamera,
       renderCamDiag, camError, envInfo, cameraPermissionState, showCamFailCard,
-      permSteps, permCardHtml, openInChrome, openApk, copyLink, browserName, isStandalone, HOSTS, BROWSERS, chromeDeepLink,
+      permSteps, permCardHtml, openApk, browserName, isStandalone, HOSTS, BROWSERS, chromeDeepLink,
     };
   })();
 
@@ -3390,6 +3341,7 @@
 
   /* ---------- boot ---------- */
   function boot() {
+    if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
     load();
     Feed.load();
     Diary.load();
@@ -3542,8 +3494,8 @@
           icon: '📱', tone: 'bad', badge: 'باید عوض شود',
           title: 'الان داخل «' + hostInfo.fa + '» هستید',
           sub: 'مرورگر داخلی برنامه‌ها دوربین و میکروفون را قفل می‌کند. تا این را عوض نکنید هیچ دسترسی‌ای کار نمی‌کند.',
-          steps: env.isIOS ? hostInfo.ios : hostInfo.android,
-          btn: { label: '🌐 باز کردن در ' + (env.isIOS ? 'Safari' : 'Chrome'), fn: 'App.openInChrome()', cls: '' },
+          steps: ['برنامهٔ نی‌نی‌یار را نصب و باز کنید، سپس اجازهٔ دوربین و میکروفون را بدهید.'],
+          btn: env.isIOS ? null : { label: '💾 دانلود برنامه', fn: 'App.openApk()' },
         }));
       }
 
@@ -3554,7 +3506,7 @@
         title: httpsOK ? 'اتصال امن (HTTPS) برقرار است' : 'صفحه روی HTTPS نیست',
         sub: httpsOK ? 'مرورگر اجازه می‌دهد — نکتهٔ اصلی همین بود.'
                      : 'روی HTTP نه دوربین و نه میکروفون اجازه نمی‌گیرند. آدرس باید https باشد.',
-        steps: httpsOK ? [] : ['آدرس را با https باز کنید: navidsad1391-boop.github.io/Child'],
+        steps: httpsOK ? [] : ['برنامهٔ نی‌نی‌یار را نصب و باز کنید.'],
       }));
 
       /* ۳) دوربین */
@@ -3647,8 +3599,7 @@
     exportData, importData, copyBackup, openSummary, copySummary, doctorSummary, isPreterm, toggleTheme, applyTheme,
     renderHome, renderAll, state, ageLabel, ageDaysOn, ageMonthsOn, fa, num,
     openPermCenter: PermCenter.open, renderPermCenter: PermCenter.render,
-    openInChrome: () => global.Jaundice.openInChrome(), openApk: () => global.Jaundice.openApk(),
-    copyLink: () => global.Jaundice.copyLink(),
+    openApk: () => global.Jaundice.openApk(),
   };
   global.Growth = Growth;
   global.Vaccines = Vaccines;

@@ -14,6 +14,9 @@ on:
         required: false
         default: '1'
 
+permissions:
+  contents: write   # برای ساختن Release و آپلود APK
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -112,9 +115,38 @@ jobs:
           path: niniyar-*.apk
           if-no-files-found: error
 
-      - uses: actions/upload-artifact@v5
-        if: steps.sign.outputs.mode == 'generated'
-        with:
-          name: niniyar-keystore-keep-safe
-          path: ${{ runner.temp }}/ks/release.jks
-          if-no-files-found: warning
+      # انتشار APK به‌صورت Release تا لینک دانلود ثابت و عمومی داشته باشد
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          TAG="apk-v${{ inputs.version_name }}"
+          APK="niniyar-${{ inputs.version_name }}.apk"
+          SHA=$(sha256sum "$APK" | cut -d' ' -f1)
+          SIZE=$(stat -c%s "$APK")
+          {
+            echo "نسخهٔ نصبی نی‌نی‌یار — ${{ inputs.version_name }} (build ${{ inputs.version_code }})"
+            echo ""
+            echo "📲 **نصب:** فایل \`$APK\` را روی گوشی اندروید نصب کنید."
+            echo ""
+            echo "- نسخه: ${{ inputs.version_name }} (code ${{ inputs.version_code }})"
+            echo "- حجم: $((SIZE/1024)) کیلوبایت"
+            echo "- SHA-256: \`$SHA\`"
+            echo ""
+            if [ "${{ steps.sign.outputs.mode }}" = "secret" ]; then
+              echo "امضا: کلید ثابت پروژه (قابل انتشار در مایکت) ✅"
+            else
+              echo "⚠️ امضا با کلید موقت: برای نصب مستقیم روی گوشی مناسب است؛"
+              echo "برای انتشار در مایکت Secretهای کلید را تنظیم و دوباره بیلد کنید."
+            fi
+            echo ""
+            echo "**دسترسی‌ها:** دوربین (سنجش زردی، عکس ماهانه) و میکروفون (تشخیص گریه) — بار اول اندروید می‌پرسد → Allow."
+          } > release-notes.md
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release delete "$TAG" --yes
+          fi
+          gh release create "$TAG" "$APK" \
+            --title "نی‌نی‌یار ${{ inputs.version_name }} — نسخهٔ اندروید" \
+            --notes-file release-notes.md
+          echo "::notice::Release ساخته شد: $TAG"

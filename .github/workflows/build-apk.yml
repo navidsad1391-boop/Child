@@ -82,9 +82,10 @@ jobs:
           CODE=$?
           set -e
           if [ $CODE -ne 0 ]; then
-            python3 .github/workflows/report_build.py build.log
-            echo "----- tail -----"
-            tail -40 build.log
+            python3 "$GITHUB_WORKSPACE/.github/workflows/report_build.py" build.log || {
+              echo "::error::گزارش‌گر هم خطا داد — ۲۰ خط آخر لاگ:"
+              tail -20 build.log | while IFS= read -r l; do echo "::error::${l//'%'/'%25'}"; done
+            }
             exit 1
           fi
           echo "::notice::APK ساخته شد"

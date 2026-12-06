@@ -1,0 +1,18 @@
+{
+  "name": "ahkam-robot-desktop",
+  "version": "1.0.0",
+  "description": "Windows desktop app for Ahkam Robot",
+  "author": "Ahkam Robot",
+  "private": true,
+  "main": "main.js",
+  "scripts": { "start": "electron .", "dist:win": "electron-builder --win nsis --x64" },
+  "devDependencies": { "electron": "45.6.1", "electron-builder": "26.18.0" },
+  "build": {
+    "appId": "ir.navid.ahkamrobot.desktop",
+    "productName": "Ahkam Robot",
+    "directories": { "output": "dist" },
+    "files": ["main.js", "preload.js", "license.js", "index.html", "style.css", "ui.js", "icon.ico"],
+    "win": { "target": ["nsis"], "icon": "icon.ico", "artifactName": "AhkamRobot-Setup-${version}-${arch}.${ext}" },
+    "nsis": { "oneClick": false, "allowToChangeInstallationDirectory": true, "createDesktopShortcut": true, "deleteAppDataOnUninstall": false }
+  }
+}

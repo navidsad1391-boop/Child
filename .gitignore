@@ -2,3 +2,7 @@
 desktop/node_modules/
 desktop/dist/
 desktop/web/
+
+# Windows build outputs for Ahkam Robot
+ahkam-windows/node_modules/
+ahkam-windows/dist/

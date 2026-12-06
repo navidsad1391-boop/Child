@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'">
+  <title>ربات احکام تجارت</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="ui.js" defer></script>
+</head>
+<body>
+  <main id="activation" class="activation">
+    <section class="card">
+      <div class="mark">▶</div>
+      <div class="eyebrow">نسخهٔ ویندوز</div>
+      <h1>ربات احکام تجارت</h1>
+      <p>کد فعال‌سازی خود را وارد کنید تا سایت داخل برنامه باز شود.</p>
+      <form id="licenseForm">
+        <label for="code">کد فعال‌سازی</label>
+        <input id="code" type="text" dir="ltr" autocomplete="off" spellcheck="false" placeholder="KAFI-XXXX-XXXX" maxlength="128" required>
+        <button class="primary wide" id="activateButton" type="submit">ورود به ربات <span>←</span></button>
+      </form>
+      <div id="activationMessage" class="error" role="status" aria-live="polite"></div>
+      <div class="notice">بررسی کد به اینترنت نیاز دارد. در این نسخه کد بعد از ورود به‌صورت خودکار قفل نمی‌شود و هر بار باید دوباره وارد شود.</div>
+    </section>
+  </main>
+  <header id="controls" class="controls" hidden>
+    <div class="header-row">
+      <div class="brand"><div class="brand-mark">▶</div><div><strong>ربات احکام تجارت</strong><small>نسخهٔ ویندوز</small></div></div>
+      <button id="reload" class="soft" type="button">↻ تلاش دوباره</button>
+    </div>
+    <div class="action-row">
+      <label for="mode">حالت پخش</label>
+      <select id="mode"><option value="fast">⚡ سریع (۴ دقیقه)</option><option value="full">🎬 ویدیوی کامل</option></select>
+      <button id="toggle" class="primary" type="button">▶ شروع ربات</button>
+    </div>
+    <div class="status-row"><span class="dot"></span><span id="status" role="status" aria-live="polite">وارد سایت شوید و صفحهٔ ویدیو را باز کنید.</span></div>
+  </header>
+</body>
+</html>

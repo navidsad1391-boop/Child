@@ -131,17 +131,22 @@ function createWindow() {
     mainWindow.webContents.once('did-finish-load', async () => {
       try {
         clipboard.writeText('SMOKE-CODE-123');
+        const systemClipboardWorked = clipboard.readText() === 'SMOKE-CODE-123';
         const result = await mainWindow.webContents.executeJavaScript(`(async () => {
           document.querySelector('#pasteCode').click();
           await new Promise(resolve => setTimeout(resolve, 200));
           return ({
           pasted: document.querySelector('#code').value === 'SMOKE-CODE-123',
+          bridgePaste: (await window.robot.paste()) === 'SMOKE-CODE-123',
+          message: document.querySelector('#activationMessage').textContent,
           bridge: !!window.robot && typeof window.robot.activate === 'function',
           emptyCheck: (await window.robot.activate('')).reason === 'empty',
           activationForm: !!document.querySelector('#licenseForm'),
           remoteHidden: document.querySelector('#controls').hidden
         }); })()`);
-        if (!Object.values(result).every(Boolean)) throw new Error(JSON.stringify(result));
+        if (!result.pasted || !result.bridgePaste || !result.bridge || !result.emptyCheck || !result.activationForm || !result.remoteHidden) {
+          throw new Error(JSON.stringify({ ...result, systemClipboardWorked }));
+        }
         clipboard.clear();
         // Exercise the actual robot loop against a local synthetic site, never the real service.
         active = true; resize();

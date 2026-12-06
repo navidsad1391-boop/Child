@@ -1,0 +1,25 @@
+{
+  "name": "niniyar-desktop",
+  "version": "1.0.0",
+  "description": "Persian baby care desktop app",
+  "author": "Niniyar",
+  "private": true,
+  "main": "main.js",
+  "scripts": {
+    "prepare-web": "node prepare.js",
+    "start": "npm run prepare-web && electron .",
+    "dist:win": "npm run prepare-web && electron-builder --win nsis --x64"
+  },
+  "devDependencies": {
+    "electron": "45.6.1",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "ir.niniyar.desktop",
+    "productName": "Niniyar",
+    "directories": { "output": "dist" },
+    "files": ["main.js", "local-route.js", "icon.ico", "web/**/*"],
+    "win": { "target": ["nsis"], "icon": "icon.ico", "artifactName": "Niniyar-Setup-${version}-${arch}.${ext}" },
+    "nsis": { "oneClick": false, "allowToChangeInstallationDirectory": true, "createDesktopShortcut": true, "deleteAppDataOnUninstall": false }
+  }
+}

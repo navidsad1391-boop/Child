@@ -1,0 +1,56 @@
+name: Build Windows app
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - name: Install dependencies
+        working-directory: desktop
+        run: npm ci --no-audit --no-fund
+      - name: Build installer
+        working-directory: desktop
+        run: npm run dist:win
+      - name: Verify output and calculate checksum
+        shell: pwsh
+        run: |
+          $apk = 'desktop/dist/Niniyar-Setup-1.0.0-x64.exe'
+          if (!(Test-Path $apk)) { throw 'Installer not found' }
+          $size = (Get-Item $apk).Length
+          if ($size -lt 10000000) { throw 'Installer is unexpectedly small' }
+          Get-FileHash -Algorithm SHA256 $apk | Format-List
+      - uses: actions/upload-artifact@v5
+        with:
+          name: niniyar-windows-installer
+          path: desktop/dist/Niniyar-Setup-1.0.0-x64.exe
+          if-no-files-found: error
+      - name: Publish Windows release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = 'windows-v1.0.0'
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) { throw 'Release already exists; choose a new version.' }
+          $file = 'desktop/dist/Niniyar-Setup-1.0.0-x64.exe'
+          $sha = (Get-FileHash -Algorithm SHA256 $file).Hash.ToLower()
+          @(
+            'نسخهٔ ویندوز ۶۴ بیتی نی‌نی‌یار. برنامه و فایل‌های آن داخل نصب‌کننده قرار دارند.'
+            'برای دوربین و میکروفون، دسترسی ویندوز و اجازهٔ داخل برنامه لازم است.'
+            'داده‌ها روی همین رایانه ذخیره می‌شوند و با گوشی خودکار همگام نمی‌شوند.'
+            'این نصب‌کننده امضای دیجیتال تجاری ندارد؛ ممکن است ویندوز دربارهٔ ناشر ناشناخته هشدار دهد.'
+            "SHA-256: $sha"
+          ) | Set-Content -Encoding utf8 release-notes.txt
+          gh release create $tag $file --prerelease --title 'نی‌نی‌یار ویندوز ۱.۰.۰' --notes-file release-notes.txt
+          if ($LASTEXITCODE -ne 0) { throw 'Failed to publish release' }

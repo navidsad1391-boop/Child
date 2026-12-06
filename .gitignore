@@ -1,0 +1,4 @@
+# Desktop generated packages, dependencies and prepared web assets
+desktop/node_modules/
+desktop/dist/
+desktop/web/

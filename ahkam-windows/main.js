@@ -130,8 +130,8 @@ function createWindow() {
     const timeout = setTimeout(() => { failSmoke('Smoke test timed out'); }, 30000);
     mainWindow.webContents.once('did-finish-load', async () => {
       try {
-        clipboard.writeText('SMOKE-CODE-123');
-        const systemClipboardWorked = clipboard.readText() === 'SMOKE-CODE-123';
+        await clipboard.writeText('SMOKE-CODE-123');
+        const systemClipboardWorked = (await clipboard.readText()) === 'SMOKE-CODE-123';
         const result = await mainWindow.webContents.executeJavaScript(`(async () => {
           document.querySelector('#pasteCode').click();
           await new Promise(resolve => setTimeout(resolve, 200));
@@ -147,7 +147,7 @@ function createWindow() {
         if (!result.pasted || !result.bridgePaste || !result.bridge || !result.emptyCheck || !result.activationForm || !result.remoteHidden) {
           throw new Error(JSON.stringify({ ...result, systemClipboardWorked }));
         }
-        clipboard.clear();
+        await clipboard.clear();
         // Exercise the actual robot loop against a local synthetic site, never the real service.
         active = true; resize();
         await site.webContents.loadURL(WEBSITE);
@@ -177,7 +177,7 @@ app.whenReady().then(() => {
     </script>`;
     siteSession.protocol.handle('https', () => new Response(fixture, { headers: { 'content-type': 'text/html; charset=utf-8' } }));
   }
-  ipcMain.handle('paste-code', event => onlyUi(event) ? clipboard.readText().slice(0, 128) : '');
+  ipcMain.handle('paste-code', async event => onlyUi(event) ? (await clipboard.readText()).slice(0, 128) : '');
   ipcMain.handle('activate', async (event, code) => {
     if (!onlyUi(event)) return { ok: false, reason: 'invalid' };
     const result = await activate(code);

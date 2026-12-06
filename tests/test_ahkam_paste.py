@@ -11,7 +11,7 @@ class AhkamPasteTests(unittest.TestCase):
         main = (ROOT / 'main.js').read_text()
         self.assertIn('id="pasteCode"', html)
         self.assertIn("$('pasteCode').addEventListener('click'", ui)
-        self.assertIn("onlyUi(event) ? clipboard.readText().slice(0, 128)", main)
+        self.assertIn("onlyUi(event) ? (await clipboard.readText()).slice(0, 128)", main)
         self.assertIn('addEditMenu(web)', main)
         self.assertIn("role: 'paste'", main)
         self.assertIn("document.querySelector('#pasteCode').click()", main)

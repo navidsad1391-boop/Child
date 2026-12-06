@@ -6,6 +6,15 @@ const errors = {
   expired: 'اعتبار این کد تمام شده است.', network: 'اتصال به اینترنت یا بررسی کد انجام نشد. دوباره تلاش کنید.',
   'invalid-data': 'اطلاعات کدها معتبر نیست؛ با مدیر برنامه تماس بگیرید.'
 };
+$('pasteCode').addEventListener('click', async () => {
+  try {
+    const text = (await window.robot.paste()).trim();
+    if (!text) { $('activationMessage').textContent = 'متنی برای چسباندن پیدا نشد؛ اول کد را کپی کنید.'; return; }
+    $('code').value = text;
+    $('activationMessage').textContent = '';
+    $('code').focus();
+  } catch (_) { $('activationMessage').textContent = 'چسباندن انجام نشد؛ دوباره تلاش کنید.'; }
+});
 $('licenseForm').addEventListener('submit', async event => {
   event.preventDefault();
   const button = $('activateButton'); button.disabled = true;

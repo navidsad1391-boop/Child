@@ -33,23 +33,23 @@ jobs:
       - name: Check installer
         shell: pwsh
         run: |
-          $file = 'ahkam-windows/dist/AhkamRobot-Setup-1.0.0-x64.exe'
+          $file = 'ahkam-windows/dist/AhkamRobot-Setup-1.0.1-x64.exe'
           if (!(Test-Path $file) -or (Get-Item $file).Length -lt 10000000) { throw 'Installer missing or unexpectedly small' }
           Get-FileHash -Algorithm SHA256 $file | Format-List
       - uses: actions/upload-artifact@v5
         with:
           name: ahkam-robot-windows-installer
-          path: ahkam-windows/dist/AhkamRobot-Setup-1.0.0-x64.exe
+          path: ahkam-windows/dist/AhkamRobot-Setup-1.0.1-x64.exe
           if-no-files-found: error
       - name: Publish Windows release
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $tag = 'ahkam-windows-v1.0.0'
+          $tag = 'ahkam-windows-v1.0.1'
           gh release view $tag *> $null
           if ($LASTEXITCODE -eq 0) { throw 'Release already exists; choose a new version.' }
-          $file = 'ahkam-windows/dist/AhkamRobot-Setup-1.0.0-x64.exe'
+          $file = 'ahkam-windows/dist/AhkamRobot-Setup-1.0.1-x64.exe'
           $sha = (Get-FileHash -Algorithm SHA256 $file).Hash.ToLower()
           @(
             'ربات احکام تجارت برای ویندوز ۶۴ بیتی. اتصال اینترنت برای بررسی کد و استفاده از سایت لازم است.'
@@ -58,5 +58,5 @@ jobs:
             'نصب‌کننده امضای دیجیتال تجاری ندارد و ممکن است ویندوز هشدار ناشر ناشناخته نشان دهد.'
             "SHA-256: $sha"
           ) | Set-Content -Encoding utf8 release-notes.txt
-          gh release create $tag $file --prerelease --title 'ربات احکام تجارت ویندوز ۱.۰.۰' --notes-file release-notes.txt
+          gh release create $tag $file --prerelease --title 'ربات احکام تجارت ویندوز ۱.۰.۱' --notes-file release-notes.txt
           if ($LASTEXITCODE -ne 0) { throw 'Failed to publish release' }

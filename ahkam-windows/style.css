@@ -14,7 +14,10 @@ p { color: #61728c; font-size: 14px; line-height: 1.9; margin: 0 0 22px; }
 label { color: #42536c; font-size: 13px; font-weight: bold; }
 input, select { border: 1px solid #d8e1ef; background: #f8faff; border-radius: 12px; color: #20304b; outline: none; }
 input:focus, select:focus { border-color: #4c7ee8; }
-input { width: 100%; padding: 14px; margin: 8px 0 16px; text-align: left; }
+input { width: 100%; min-width: 0; padding: 14px; text-align: left; }
+.code-row { display: flex; gap: 8px; align-items: stretch; margin: 8px 0 16px; }
+.paste { flex: none; background: #eef3fb; color: #294f89; border-radius: 12px; padding: 0 12px; font-size: 12px; font-weight: bold; }
+.paste:hover { background: #e2eafa; }
 .primary { background: #2a61dd; color: white; border-radius: 12px; padding: 12px 20px; font-weight: bold; }
 .primary:disabled { opacity: .6; cursor: wait; }
 .primary.stop { background: #e0484f; }

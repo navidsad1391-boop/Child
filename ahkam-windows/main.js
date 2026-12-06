@@ -1,11 +1,16 @@
 'use strict';
 const { app, BrowserWindow, WebContentsView, ipcMain, session, net, clipboard, Menu } = require('electron');
 const path = require('path');
+const fs = require('fs');
 const { checkLicense } = require('./license');
 const WEBSITE = 'https://isfahanahkamtejarat.ir/';
 const LICENSE_URL = 'https://raw.githubusercontent.com/navidsad1391-boop/ahkam-license/main/licenses.json';
 const HEADER_HEIGHT = 204;
 const smoke = process.argv.includes('--smoke');
+function failSmoke(error) {
+  try { fs.writeFileSync(path.join(process.cwd(), 'smoke-diagnostic.txt'), String(error && error.stack || error)); } catch (_) {}
+  app.exit(1);
+}
 let mainWindow, site, active = false, running = false, runId = 0, timer = null;
 
 function trustedSite(url) {
@@ -122,7 +127,7 @@ function createWindow() {
   mainWindow.on('resize', resize);
   mainWindow.on('closed', () => { stop(); if (site && !site.webContents.isDestroyed()) site.webContents.close(); site = null; mainWindow = null; active = false; });
   if (smoke) {
-    const timeout = setTimeout(() => { console.error('Smoke test timed out'); app.exit(1); }, 30000);
+    const timeout = setTimeout(() => { failSmoke('Smoke test timed out'); }, 30000);
     mainWindow.webContents.once('did-finish-load', async () => {
       try {
         clipboard.writeText('SMOKE-CODE-123');
@@ -149,10 +154,10 @@ function createWindow() {
         await mainWindow.webContents.executeJavaScript('window.robot.stop()');
         if (running) throw new Error('Robot did not stop');
         clearTimeout(timeout); console.log('Ahkam desktop smoke test passed'); app.exit(0);
-      } catch (e) { clearTimeout(timeout); console.error('Smoke test failed:', e); app.exit(1); }
+      } catch (e) { clearTimeout(timeout); failSmoke(e); }
     });
   }
-  mainWindow.loadFile(path.join(__dirname, 'index.html')).catch(e => { console.error('UI load failed:', e); if (smoke) app.exit(1); });
+  mainWindow.loadFile(path.join(__dirname, 'index.html')).catch(e => { console.error('UI load failed:', e); if (smoke) failSmoke(e); });
   resize();
 }
 app.whenReady().then(() => {

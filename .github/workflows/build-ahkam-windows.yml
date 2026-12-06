@@ -26,7 +26,13 @@ jobs:
         shell: pwsh
         run: |
           npx electron . --smoke
-          if ($LASTEXITCODE -ne 0) { throw 'Windows smoke test failed' }
+          if ($LASTEXITCODE -ne 0) {
+            if (Test-Path 'smoke-diagnostic.txt') {
+              $diagnostic = (Get-Content -Raw 'smoke-diagnostic.txt') -replace "`r?`n", ' '
+              Write-Output "::error::$diagnostic"
+            }
+            throw 'Windows smoke test failed'
+          }
       - name: Build Windows installer
         working-directory: ahkam-windows
         run: npm run dist:win

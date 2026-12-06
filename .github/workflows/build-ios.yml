@@ -1,0 +1,29 @@
+name: Build iOS simulator prototypes
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Prepare bundled Niniyar assets
+        run: ./ios/prepare.sh
+      - name: Generate project
+        working-directory: ios
+        run: xcodegen generate
+      - name: Build unsigned simulator applications
+        working-directory: ios
+        run: |
+          set -o pipefail
+          for app in Niniyar Ahkam; do
+            xcodebuild -project ChildIOS.xcodeproj -scheme "$app" -configuration Debug -sdk iphonesimulator -derivedDataPath "$RUNNER_TEMP/ios-build" CODE_SIGNING_ALLOWED=NO build
+          done
+      - uses: actions/upload-artifact@v5
+        with:
+          name: ios-simulator-prototypes-not-for-iphone
+          path: ${{ runner.temp }}/ios-build/Build/Products/Debug-iphonesimulator/*.app
+          if-no-files-found: error

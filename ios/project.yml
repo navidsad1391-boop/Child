@@ -1,0 +1,42 @@
+name: ChildIOS
+options:
+  deploymentTarget:
+    iOS: '16.0'
+settings:
+  base:
+    SWIFT_VERSION: '5.0'
+    CODE_SIGNING_ALLOWED: NO
+targets:
+  Niniyar:
+    type: application
+    platform: iOS
+    sources:
+      - path: Niniyar
+      - path: Common
+      - path: web
+        type: folder
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: ir.niniyar.ios
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: نی‌نی‌یار
+        INFOPLIST_KEY_NSCameraUsageDescription: برای گرفتن عکس کودک به دوربین نیاز است.
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: برای تشخیص صدا به میکروفون نیاز است.
+        TARGETED_DEVICE_FAMILY: '1,2'
+    scheme:
+      testTargets: []
+  Ahkam:
+    type: application
+    platform: iOS
+    sources:
+      - path: Ahkam
+      - path: Common
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: ir.navid.ahkamrobot.ios
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: ربات احکام
+        TARGETED_DEVICE_FAMILY: '1,2'
+    scheme:
+      testTargets: []

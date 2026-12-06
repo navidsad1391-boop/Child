@@ -17,7 +17,10 @@
       <p>کد فعال‌سازی خود را وارد کنید تا سایت داخل برنامه باز شود.</p>
       <form id="licenseForm">
         <label for="code">کد فعال‌سازی</label>
-        <input id="code" type="text" dir="ltr" autocomplete="off" spellcheck="false" placeholder="KAFI-XXXX-XXXX" maxlength="128" required>
+        <div class="code-row">
+          <input id="code" type="text" dir="ltr" autocomplete="off" spellcheck="false" placeholder="KAFI-XXXX-XXXX" maxlength="128" required>
+          <button id="pasteCode" class="paste" type="button">📋 چسباندن کد</button>
+        </div>
         <button class="primary wide" id="activateButton" type="submit">ورود به ربات <span>←</span></button>
       </form>
       <div id="activationMessage" class="error" role="status" aria-live="polite"></div>

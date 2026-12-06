@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, WebContentsView, ipcMain, session, net } = require('electron');
+const { app, BrowserWindow, WebContentsView, ipcMain, session, net, clipboard, Menu } = require('electron');
 const path = require('path');
 const { checkLicense } = require('./license');
 const WEBSITE = 'https://isfahanahkamtejarat.ir/';
@@ -93,6 +93,17 @@ async function activate(code) {
   } catch (_) { return { ok: false, reason: 'network' }; }
   finally { clearTimeout(timeout); }
 }
+// The standard edit menu is shown only after a user right-clicks an editable field.
+function addEditMenu(contents) {
+  contents.on('context-menu', (_event, params) => {
+    const items = [];
+    if (params.isEditable) {
+      items.push({ role: 'cut', label: 'بریدن' }, { role: 'copy', label: 'کپی' },
+        { role: 'paste', label: 'چسباندن' }, { type: 'separator' }, { role: 'selectAll', label: 'انتخاب همه' });
+    } else if (params.selectionText) items.push({ role: 'copy', label: 'کپی' });
+    if (items.length && mainWindow && !mainWindow.isDestroyed()) Menu.buildFromTemplate(items).popup({ window: mainWindow });
+  });
+}
 function createWindow() {
   mainWindow = new BrowserWindow({ width: 1080, height: 800, minWidth: 620, minHeight: 550, title: 'ربات احکام تجارت', backgroundColor: '#f4f7fb', autoHideMenuBar: true, show: !smoke,
     icon: path.join(__dirname, 'icon.ico'), webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false, webSecurity: true } });
@@ -100,6 +111,8 @@ function createWindow() {
   site = new WebContentsView({ webPreferences: { partition: 'persist:ahkam-site', sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, autoplayPolicy: 'no-user-gesture-required' } });
   mainWindow.contentView.addChildView(site);
   const web = site.webContents;
+  addEditMenu(mainWindow.webContents);
+  addEditMenu(web);
   web.setWindowOpenHandler(() => ({ action: 'deny' }));
   web.on('will-navigate', (event, url) => { if (!trustedSite(url)) { event.preventDefault(); notify('این پیوند خارج از سایت اصلی است و داخل برنامه باز نمی‌شود.'); } });
   web.on('will-redirect', (event, url) => { if (!trustedSite(url)) { event.preventDefault(); notify('انتقال به خارج از سایت اصلی مسدود شد.'); } });
@@ -112,13 +125,19 @@ function createWindow() {
     const timeout = setTimeout(() => { console.error('Smoke test timed out'); app.exit(1); }, 30000);
     mainWindow.webContents.once('did-finish-load', async () => {
       try {
-        const result = await mainWindow.webContents.executeJavaScript(`(async () => ({
+        clipboard.writeText('SMOKE-CODE-123');
+        const result = await mainWindow.webContents.executeJavaScript(`(async () => {
+          document.querySelector('#pasteCode').click();
+          await new Promise(resolve => setTimeout(resolve, 200));
+          return ({
+          pasted: document.querySelector('#code').value === 'SMOKE-CODE-123',
           bridge: !!window.robot && typeof window.robot.activate === 'function',
           emptyCheck: (await window.robot.activate('')).reason === 'empty',
           activationForm: !!document.querySelector('#licenseForm'),
           remoteHidden: document.querySelector('#controls').hidden
-        }))()`);
+        }); })()`);
         if (!Object.values(result).every(Boolean)) throw new Error(JSON.stringify(result));
+        clipboard.clear();
         // Exercise the actual robot loop against a local synthetic site, never the real service.
         active = true; resize();
         await site.webContents.loadURL(WEBSITE);
@@ -148,6 +167,7 @@ app.whenReady().then(() => {
     </script>`;
     siteSession.protocol.handle('https', () => new Response(fixture, { headers: { 'content-type': 'text/html; charset=utf-8' } }));
   }
+  ipcMain.handle('paste-code', event => onlyUi(event) ? clipboard.readText().slice(0, 128) : '');
   ipcMain.handle('activate', async (event, code) => {
     if (!onlyUi(event)) return { ok: false, reason: 'invalid' };
     const result = await activate(code);

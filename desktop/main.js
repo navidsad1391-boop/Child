@@ -8,6 +8,7 @@ protocol.registerSchemesAsPrivileged([{ scheme: 'niniyar', privileges: {
   standard: true, secure: true, supportFetchAPI: true, stream: true
 }}]);
 const HOME = 'niniyar://app/index.html';
+const smoke = process.argv.includes('--smoke');
 function isAppUrl(value) {
   try { const u = new URL(value); return u.protocol === 'niniyar:' && u.hostname === 'app' && !u.port && !u.username && !u.password; }
   catch (_) { return false; }
@@ -41,7 +42,7 @@ app.whenReady().then(() => {
   });
   function createWindow() {
     const win = new BrowserWindow({
-      width: 1024, height: 800, minWidth: 390, minHeight: 600, title: 'نی‌نی‌یار',
+      width: 1024, height: 800, minWidth: 390, minHeight: 600, title: 'نی‌نی‌یار', show: !smoke,
       backgroundColor: '#f4f6fb', autoHideMenuBar: true,
       icon: path.join(__dirname, 'icon.ico'),
       webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true }
@@ -50,7 +51,24 @@ app.whenReady().then(() => {
     win.webContents.on('will-navigate', (event, url) => {
       if (!isAppUrl(url)) { event.preventDefault(); external(url); }
     });
-    win.loadURL(HOME);
+    if (smoke) {
+      const timeout = setTimeout(() => { console.error('Desktop smoke test timed out'); app.exit(1); }, 30000);
+      win.webContents.once('did-finish-load', async () => {
+        try {
+          const result = await win.webContents.executeJavaScript(`({
+            secure: isSecureContext,
+            cameraApi: !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia),
+            app: !!(window.Jaundice && window.Jaundice.envInfo().isDesktop),
+            home: !!document.querySelector('#view-home'),
+            storage: (() => { localStorage.setItem('__test', 'ok'); localStorage.removeItem('__test'); return true; })()
+          })`);
+          if (!Object.values(result).every(Boolean)) throw new Error(JSON.stringify(result));
+          console.log('Desktop smoke test passed:', JSON.stringify(result));
+          clearTimeout(timeout); app.exit(0);
+        } catch (error) { console.error('Desktop smoke test failed:', error); clearTimeout(timeout); app.exit(1); }
+      });
+    }
+    win.loadURL(HOME).catch(error => { console.error('Loading failed:', error); if (smoke) app.exit(1); });
   }
   Menu.setApplicationMenu(null);
   createWindow();

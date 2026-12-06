@@ -1,0 +1,25 @@
+name: Test Windows runtime
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - working-directory: desktop
+        run: npm ci --no-audit --no-fund
+      - working-directory: desktop
+        run: npm run prepare-web
+      - name: Open local app and verify secure context
+        working-directory: desktop
+        shell: pwsh
+        run: |
+          npx electron . --smoke
+          if ($LASTEXITCODE -ne 0) { throw 'Windows desktop smoke test failed' }

@@ -6,3 +6,7 @@ desktop/web/
 # Windows build outputs for Ahkam Robot
 ahkam-windows/node_modules/
 ahkam-windows/dist/
+
+# Generated iOS project and bundled web assets
+/ios/web/
+/ios/ChildIOS.xcodeproj/

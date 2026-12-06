@@ -1972,7 +1972,8 @@
     function envInfo() {
       const ua = (navigator.userAgent || '');
       const vv = navigator.userAgentData || null;
-      const isSecure = (location.protocol === 'https:') ||
+      const isDesktop = location.protocol === 'niniyar:' && location.hostname === 'app';
+      const isSecure = isDesktop || (location.protocol === 'https:') ||
         (location.hostname === 'localhost') ||
         (location.hostname === '127.0.0.1');
       const isIOS = /iPad|iPhone|iPod/.test(ua) || (/Macintosh/.test(ua) && 'ontouchend' in document);
@@ -2022,7 +2023,7 @@
       else if (/Chrome\/\d/i.test(ua)) browser = 'chrome';
       else if (/Safari\//i.test(ua)) browser = 'safari';
 
-      return { isSecure, isIOS, isAndroid, inApp, iosInApp, hasApi, host, browser, ua, isNative };
+      return { isSecure, isIOS, isAndroid, inApp, iosInApp, hasApi, host, browser, ua, isNative, isDesktop };
     }
 
     /* نام فارسی برنامهٔ میزبان + مراحلی که همان‌جا باید برود */
@@ -2170,6 +2171,7 @@
       /* ۴) اجازه رد شده — مسیر دقیق تنظیمات بر اساس همان مرورگر */
       if (n === 'NotAllowedError' || n === 'PermissionDeniedError' || n === 'SecurityError') {
         const b = browserName(env);
+        if (env.isDesktop) return 'اجازهٔ دوربین رد شده؛ تنظیمات دوربین ویندوز و اجازهٔ برنامه را بررسی کنید.';
         if (env.isNative) return 'اجازهٔ دوربین رد شده؛ در تنظیمات گوشی، مجوز دوربین نی‌نی‌یار را فعال کنید.';
         if (env.isIOS) {
           return 'اجازهٔ دوربین رد شده. Settings (تنظیمات) → ' + b + ' → Camera را روی Allow بگذارید، بعد صفحه را از نو باز کنید.';
@@ -2194,6 +2196,7 @@
 
     /* آیا اپ به‌صورت «نصب‌شده» باز شده؟ (standalone) */
     function isStandalone() {
+      if (location.protocol === 'niniyar:' && location.hostname === 'app') return true;
       try {
         return (global.matchMedia && matchMedia('(display-mode: standalone)').matches)
           || navigator.standalone === true;
@@ -2321,7 +2324,12 @@
 
       let tone = 'ok', title = '', body = '', steps = [];
 
-      if (env.isNative && perm === 'denied') {
+      if (env.isDesktop && perm === 'denied') {
+        tone = 'bad';
+        title = 'اجازهٔ دوربین داده نشده است';
+        body = 'اجازهٔ دوربین را در تنظیمات ویندوز فعال کنید و دوباره تلاش کنید.';
+        steps = ['تنظیمات ویندوز ← حریم خصوصی ← دوربین', 'نی‌نی‌یار را دوباره باز کنید'];
+      } else if (env.isNative && perm === 'denied') {
         tone = 'bad';
         title = 'اجازهٔ دوربین داده نشده است';
         body = 'در تنظیمات گوشی، دسترسی دوربین نی‌نی‌یار را فعال کنید.';
@@ -3509,7 +3517,7 @@
       html.push(row({
         icon: httpsOK ? '🔒' : '🔓', tone: httpsOK ? 'ok' : 'bad',
         badge: httpsOK ? 'آماده' : 'مشکل',
-        title: httpsOK ? 'اتصال امن (HTTPS) برقرار است' : 'صفحه روی HTTPS نیست',
+        title: env && env.isDesktop ? 'محیط محلی امن آماده است' : httpsOK ? 'اتصال امن (HTTPS) برقرار است' : 'صفحه روی HTTPS نیست',
         sub: httpsOK ? 'مرورگر اجازه می‌دهد — نکتهٔ اصلی همین بود.'
                      : 'روی HTTP نه دوربین و نه میکروفون اجازه نمی‌گیرند. آدرس باید https باشد.',
         steps: httpsOK ? [] : ['برنامهٔ نی‌نی‌یار را نصب و باز کنید.'],
@@ -3521,7 +3529,9 @@
         const camBadge = perm === 'granted' ? 'داده شده' : perm === 'denied' ? 'رد شده' : 'هنوز پرسیده نشده';
         let camSteps = [];
         if (perm === 'denied') {
-          camSteps = env.isNative
+          camSteps = env.isDesktop
+            ? ['در تنظیمات ویندوز، دسترسی دوربین را فعال کنید']
+            : env.isNative
             ? ['تنظیمات گوشی ← برنامه‌ها ← نی‌نی‌یار ← مجوزها ← دوربین']
             : env.isIOS
             ? ['تنظیمات گوشی (Settings) → ' + bName + ' → Camera → Allow',
@@ -3561,9 +3571,10 @@
       /* ۵) نصب روی گوشی (تا دیگر داخل مایکت باز نشود) */
       html.push(row({
         icon: '📲', tone: standalone ? 'ok' : 'info', badge: standalone ? 'نصب شده' : 'پیشنهاد',
-        title: standalone ? 'به‌صورت برنامه روی گوشی نصب است' : 'این برنامه را روی گوشی نصب کنید',
-        sub: standalone
-          ? 'از این به بعد مثل یک برنامهٔ معمولی باز می‌شود، آیکون خودش را دارد و آفلاین هم کار می‌کند.'
+        title: env && env.isDesktop ? 'نسخهٔ ویندوز نصب است' : standalone ? 'به‌صورت برنامه روی گوشی نصب است' : 'این برنامه را روی گوشی نصب کنید',
+        sub: env && env.isDesktop
+          ? 'برنامه روی رایانه اجرا می‌شود و فایل‌های آن داخل نسخهٔ ویندوز قرار دارند.'
+          : standalone ? 'از این به بعد مثل یک برنامهٔ معمولی باز می‌شود، آیکون خودش را دارد و آفلاین هم کار می‌کند.'
           : 'با نصب، همیشه در Chrome باز می‌شود (نه داخل مایکت)، آیکون مستقل دارد و بدون اینترنت هم بالا می‌آید.',
         steps: standalone ? [] : (env && env.isIOS
           ? ['Safari را باز کنید و همین آدرس را بیاورید',
@@ -3586,8 +3597,8 @@
       try { localStorage.setItem('__p', '1'); localStorage.removeItem('__p'); } catch (e) { lsOK = false; }
       html.push(row({
         icon: '💾', tone: lsOK ? 'ok' : 'warn', badge: lsOK ? 'آماده' : 'محدود',
-        title: 'حافظهٔ گوشی (ذخیرهٔ اندازه‌ها، واکسن‌ها، کارت‌ها)',
-        sub: lsOK ? 'همه‌چیز فقط روی همین گوشی ذخیره می‌شود و هیچ‌جا نمی‌رود.'
+        title: env && env.isDesktop ? 'حافظهٔ رایانه (ذخیرهٔ اندازه‌ها، واکسن‌ها، کارت‌ها)' : 'حافظهٔ گوشی (ذخیرهٔ اندازه‌ها، واکسن‌ها، کارت‌ها)',
+        sub: lsOK ? (env && env.isDesktop ? 'اطلاعات روی همین رایانه ذخیره می‌شود.' : 'همه‌چیز فقط روی همین گوشی ذخیره می‌شود و هیچ‌جا نمی‌رود.')
                   : 'مرورگر حافظه را بسته (حالت ناشناس؟). داده‌ها بعد از بستن پاک می‌شوند.',
       }));
 

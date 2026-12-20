@@ -1,0 +1,1 @@
+{"name":"motion-park","version":"0.1.0","private":true,"scripts":{"prepare-assets":"node prepare-assets.js","test":"node test.js"},"dependencies":{"@mediapipe/pose":"0.5.1675469404"}}

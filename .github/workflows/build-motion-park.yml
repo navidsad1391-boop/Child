@@ -1,0 +1,36 @@
+name: Build Motion Park Android prototype
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "motion-park/**"
+      - ".github/workflows/build-motion-park.yml"
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: motion-park/package-lock.json
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Prepare bundled model and test
+        working-directory: motion-park
+        run: npm ci --no-audit --no-fund && npm test && npm run prepare-assets
+      - name: Build APK for device testing
+        run: gradle -p motion-park/android --no-daemon assembleDebug
+      - uses: actions/upload-artifact@v5
+        with:
+          name: motion-park-debug-android
+          path: motion-park/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error

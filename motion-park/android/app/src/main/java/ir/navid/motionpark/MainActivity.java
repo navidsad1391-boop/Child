@@ -3,6 +3,9 @@ package ir.navid.motionpark;
 import android.Manifest;
 import android.app.Activity;
 import android.content.pm.PackageManager;
+import android.content.pm.ApplicationInfo;
+import android.util.Log;
+import android.webkit.ConsoleMessage;
 import android.os.Bundle;
 import android.webkit.PermissionRequest;
 import android.webkit.WebChromeClient;
@@ -33,6 +36,10 @@ public class MainActivity extends Activity {
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) { return true; }
         });
         web.setWebChromeClient(new WebChromeClient() {
+            @Override public boolean onConsoleMessage(ConsoleMessage message) {
+                if ((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0) Log.d("MotionParkSmoke", "console " + message.message() + " line=" + message.lineNumber());
+                return true;
+            }
             @Override public void onPermissionRequest(PermissionRequest request) {
                 runOnUiThread(() -> {
                     if (!"https://appassets.androidplatform.net".equals(request.getOrigin().toString()) || request.getResources().length != 1 || !PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(request.getResources()[0]) || pending != null) { request.deny(); return; }
@@ -43,6 +50,11 @@ public class MainActivity extends Activity {
             @Override public void onPermissionRequestCanceled(PermissionRequest request) { if (pending == request) pending = null; }
         });
         web.loadUrl(HOME);
+        // Diagnostic automation exists only in debug builds; no camera frame is logged.
+        if ((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0 && getIntent().getBooleanExtra("smoke", false)) {
+            web.postDelayed(() -> web.evaluateJavascript("document.querySelector('[data-game=catch]').click()", null), 5000);
+            web.postDelayed(() -> web.evaluateJavascript("JSON.stringify({menu:!document.getElementById('menu').hidden,play:!document.getElementById('play').hidden,tracking:document.getElementById('tracking').textContent,error:document.getElementById('error').textContent,video:document.getElementById('camera').readyState})", result -> Log.d("MotionParkSmoke", "RESULT " + result)), 25000);
+        }
     }
     @Override public void onRequestPermissionsResult(int code, @NonNull String[] permissions, @NonNull int[] results) {
         super.onRequestPermissionsResult(code, permissions, results);

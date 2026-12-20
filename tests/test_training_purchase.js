@@ -1,0 +1,12 @@
+'use strict';
+const assert = require('node:assert/strict');
+const { transition } = require('../experiments/myket-training/purchase');
+let state = { purchased: false };
+state = transition(state, 'failed'); assert.equal(state.purchased, false);
+state = transition(state, 'restore'); assert.equal(state.purchased, false);
+state = transition(state, 'success'); assert.equal(state.purchased, true);
+state = transition(state, 'failed'); assert.equal(state.purchased, true);
+state = transition(state, 'restore'); assert.equal(state.purchased, true);
+state = transition(state, 'reset'); assert.equal(state.purchased, false);
+assert.throws(() => transition(state, 'unknown'));
+console.log('Isolated purchase simulation tests passed');

@@ -10,3 +10,9 @@ ahkam-windows/dist/
 # Generated iOS project and bundled web assets
 /ios/web/
 /ios/ChildIOS.xcodeproj/
+
+# Motion park generated dependencies and Android assets
+/motion-park/node_modules/
+/motion-park/android/.gradle/
+/motion-park/android/app/build/
+/motion-park/android/app/src/main/assets/www/

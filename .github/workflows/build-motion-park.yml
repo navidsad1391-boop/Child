@@ -1,0 +1,81 @@
+name: Build Motion Park Android prototype
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "motion-park/**"
+      - ".github/workflows/build-motion-park.yml"
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: motion-park/package-lock.json
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Prepare bundled model and test
+        working-directory: motion-park
+        run: npm ci --no-audit --no-fund && npm test && npm run prepare-assets
+      - name: Build APK for device testing
+        run: gradle -p motion-park/android --no-daemon assembleDebug
+      - name: Enable emulator acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run camera startup on Android emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 29
+          arch: x86_64
+          target: google_apis
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-front emulated
+          script: |
+            adb install -r motion-park/android/app/build/outputs/apk/debug/app-debug.apk
+            adb shell pm grant ir.navid.motionpark android.permission.CAMERA
+            adb logcat -c
+            adb shell am start -n ir.navid.motionpark/.MainActivity --ez smoke true
+            sleep 35
+            adb logcat -d -s MotionParkSmoke:D chromium:E '*:S' > motion-smoke.log
+            cat motion-smoke.log
+            if ! grep -q 'RESULT.*play.*true' motion-smoke.log; then
+              echo "::error::Emulator did not enter the game screen"
+              grep 'MotionParkSmoke' motion-smoke.log | tail -15 | while IFS= read -r line; do echo "::error::$line"; done
+              exit 1
+            fi
+      - name: Surface emulator diagnostic
+        if: failure()
+        run: |
+          if [ -f motion-smoke.log ]; then
+            tail -25 motion-smoke.log | while IFS= read -r line; do echo "::error::$line"; done
+          else
+            echo '::error::Emulator smoke log was not produced'
+          fi
+      - uses: actions/upload-artifact@v5
+        with:
+          name: motion-park-debug-android
+          path: motion-park/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+      - name: Publish isolated test APK
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -eu
+          tag="motion-park-test-${HEAD_SHA:0:12}"
+          cp motion-park/android/app/build/outputs/apk/debug/app-debug.apk motion-park-test-debug.apk
+          printf '%s\n' 'نسخه آزمایشی و امضاشده با کلید debug است؛ برای انتشار نهایی مناسب نیست.' 'روی گوشی واقعی آزمایش نشده؛ پینگ‌پنگ، تنیس و سایر بازی‌های مورد نظر هنوز ساخته نشده‌اند.' > motion-release-notes.txt
+          sha256sum motion-park-test-debug.apk >> motion-release-notes.txt
+          gh release create "$tag" motion-park-test-debug.apk --target "$HEAD_SHA" --prerelease --title 'شهربازی حرکتی — نسخه آزمایشی' --notes-file motion-release-notes.txt

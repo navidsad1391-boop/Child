@@ -54,6 +54,14 @@ jobs:
               grep 'MotionParkSmoke' motion-smoke.log | tail -15 | while IFS= read -r line; do echo "::error::$line"; done
               exit 1
             fi
+      - name: Surface emulator diagnostic
+        if: failure()
+        run: |
+          if [ -f motion-smoke.log ]; then
+            tail -25 motion-smoke.log | while IFS= read -r line; do echo "::error::$line"; done
+          else
+            echo '::error::Emulator smoke log was not produced'
+          fi
       - uses: actions/upload-artifact@v5
         with:
           name: motion-park-debug-android

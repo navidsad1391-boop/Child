@@ -1,20 +1,22 @@
 'use strict';
 const $=id=>document.getElementById(id), video=$('camera'), canvas=$('game'), ctx=canvas.getContext('2d');
 const games={catch:{name:'ستاره‌چین 🌟',hint:'دستت را به ستاره برسان.',icon:'🌟'},goal:{name:'دروازه‌بان ⚽',hint:'با دست توپ‌ها را بگیر.',icon:'⚽'},dodge:{name:'فرار فضایی 🚀',hint:'با حرکت بدن از شهاب دور شو.',icon:'☄️'}};
-let stream=null,pose=null,active=false,raf=0,started=0,score=0,current='',target=null,lastMove=0,inference=false,markers={hands:[],body:null},generation=0;
+let stream=null,pose=null,active=false,starting=false,raf=0,started=0,score=0,current='',target=null,lastMove=0,inference=false,markers={hands:[],body:null},generation=0;
 function show(id){for(const x of ['menu','play','result'])$(x).hidden=x!==id}
 function spawn(){return {x:.12+Math.random()*.76,y:.13+Math.random()*.65,at:performance.now()}}
-async function stop(){active=false;generation++;cancelAnimationFrame(raf);if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}video.srcObject=null;const old=pose;pose=null;if(old)try{await old.close()}catch(_){} }
+async function stop(){active=false;starting=false;generation++;cancelAnimationFrame(raf);if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}video.srcObject=null;const old=pose;pose=null;if(old)try{await old.close()}catch(_){} }
 async function begin(game){
-  await stop();current=game;score=0;target=spawn();markers={hands:[],body:null};$('error').textContent='';$('name').textContent=games[game].name;$('instruction').textContent=games[game].hint;$('tracking').textContent='در حال آماده‌سازی دوربین…';show('play');const id=++generation;
+  if(starting||active)return;
+  await stop();starting=true;current=game;score=0;target=spawn();markers={hands:[],body:null};$('error').textContent='';$('name').textContent=games[game].name;$('instruction').textContent=games[game].hint;$('tracking').textContent='در حال آماده‌سازی دوربین…';show('play');const id=++generation;
   try{
     if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)throw Error('camera');
     const camera=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:640},height:{ideal:480}},audio:false});
-    if(id!==generation){camera.getTracks().forEach(t=>t.stop());return}stream=camera;video.srcObject=stream;await video.play();
+    if(id!==generation){camera.getTracks().forEach(t=>t.stop());return}stream=camera;video.srcObject=stream;await video.play();$('tracking').textContent='در حال آماده‌سازی تشخیص حرکت…';
     const detector=new Pose({locateFile:file=>'pose/'+file});pose=detector;detector.setOptions({modelComplexity:0,smoothLandmarks:true,minDetectionConfidence:.55,minTrackingConfidence:.55});
     detector.onResults(result=>{if(id===generation)markers=motionEngine.markers(result.poseLandmarks||[])});
-    await detector.initialize();if(id!==generation)return;active=true;started=performance.now();lastMove=started;raf=requestAnimationFrame(frame);
-  }catch(e){await stop();show('menu');$('error').textContent='دوربین یا مدل تشخیص حرکت آماده نشد. اجازهٔ دوربین را بررسی کنید و دوباره تلاش کنید.';console.error(e)}
+    await detector.initialize();if(id!==generation)return;starting=false;active=true;started=performance.now();lastMove=started;raf=requestAnimationFrame(frame);
+  }catch(e){if(id!==generation)return;await stop();show('menu');
+    $('error').textContent=e.name==='NotAllowedError'?'اجازهٔ دوربین داده نشد. در تنظیمات گوشی، دسترسی دوربین این برنامه را فعال کنید.':e.name==='NotFoundError'?'دوربین جلو پیدا نشد.':'دوربین یا تشخیص حرکت آماده نشد. برنامه را ببندید و دوباره امتحان کنید.';console.error(e)}
 }
 async function detect(id){if(inference||!pose||video.readyState<2)return;inference=true;try{await pose.send({image:video})}catch(e){if(id===generation){await stop();show('menu');$('error').textContent='تشخیص حرکت متوقف شد؛ دوباره تلاش کنید.'}}finally{inference=false}}
 function frame(now){if(!active)return;const id=generation;const left=Math.max(0,30-Math.floor((now-started)/1000));$('time').textContent=left+' ثانیه';$('score').textContent=score+' امتیاز';

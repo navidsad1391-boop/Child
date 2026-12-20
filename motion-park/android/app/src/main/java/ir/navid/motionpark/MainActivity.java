@@ -48,7 +48,12 @@ public class MainActivity extends Activity {
         super.onRequestPermissionsResult(code, permissions, results);
         if (code == 1 && pending != null) { PermissionRequest request = pending; pending = null; if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) request.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE}); else { request.deny(); Toast.makeText(this, "برای بازی اجازهٔ دوربین لازم است", Toast.LENGTH_LONG).show(); } }
     }
-    @Override protected void onPause() { super.onPause(); if (web != null) { web.loadUrl(HOME); web.onPause(); } }
+    @Override protected void onPause() {
+        super.onPause();
+        // Android may pause this activity while the camera permission dialog is
+        // visible. Reloading here destroys the pending getUserMedia request.
+        if (web != null && pending == null) { web.loadUrl(HOME); web.onPause(); }
+    }
     @Override protected void onResume() { super.onResume(); if (web != null) web.onResume(); }
     @Override protected void onDestroy() { if (pending != null) { pending.deny(); pending = null; } if (web != null) { web.destroy(); web = null; } super.onDestroy(); }
 }

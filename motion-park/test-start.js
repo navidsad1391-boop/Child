@@ -5,6 +5,8 @@ const vm = require('node:vm');
 const path = require('node:path');
 const root = __dirname;
 const native = fs.readFileSync(path.join(root, 'android/app/src/main/java/ir/navid/motionpark/MainActivity.java'), 'utf8');
+assert.match(native, /"appassets\.androidplatform\.net"\.equals\(origin\.getHost\(\)\)/, 'origin check must accept the WebView trailing slash');
+assert.doesNotMatch(native, /appassets\.androidplatform\.net"\.equals\(request\.getOrigin\(\)\.toString\(\)\)/);
 assert.match(native, /if \(web != null && pending == null\) \{ web\.loadUrl\(HOME\); web\.onPause\(\); \}/, 'permission prompt must not reload the WebView');
 const nodes = {};
 function node(id) { return nodes[id] ||= { hidden:false, textContent:'', listeners:{}, addEventListener(event, fn){this.listeners[event]=fn}, getContext(){return {}}, play(){return Promise.resolve()}, dataset:{} }; }

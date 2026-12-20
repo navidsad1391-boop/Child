@@ -7,6 +7,7 @@ import android.content.pm.ApplicationInfo;
 import android.util.Log;
 import android.webkit.ConsoleMessage;
 import android.os.Bundle;
+import android.net.Uri;
 import android.webkit.PermissionRequest;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
@@ -43,7 +44,11 @@ public class MainActivity extends Activity {
             @Override public void onPermissionRequest(PermissionRequest request) {
                 runOnUiThread(() -> {
                     if ((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0) Log.d("MotionParkSmoke", "permission origin=" + request.getOrigin() + " resources=" + java.util.Arrays.toString(request.getResources()));
-                    if (!"https://appassets.androidplatform.net".equals(request.getOrigin().toString()) || request.getResources().length != 1 || !PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(request.getResources()[0]) || pending != null) { request.deny(); return; }
+                    Uri origin = request.getOrigin();
+                    boolean trusted = "https".equals(origin.getScheme())
+                            && "appassets.androidplatform.net".equals(origin.getHost())
+                            && origin.getPort() == -1 && origin.getUserInfo() == null;
+                    if (!trusted || request.getResources().length != 1 || !PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(request.getResources()[0]) || pending != null) { request.deny(); return; }
                     if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) request.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE});
                     else { pending = request; requestPermissions(new String[]{Manifest.permission.CAMERA}, 1); }
                 });
